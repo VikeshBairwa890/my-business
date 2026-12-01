@@ -18,7 +18,7 @@ export const entrySchema = z.object({
   amount,
   description: text,
   party: short,
-  mode: z.enum(['CASH', 'UPI', 'BANK', 'RECORD']).default('CASH'),
+  mode: z.enum(['CASH', 'UPI', 'BANK', 'CHEQUE', 'ONLINE', 'RECORD']).default('CASH'),
   reference: short,
   dueDate: date.nullable().optional(),
   due_date: date.nullable().optional(),

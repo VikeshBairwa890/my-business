@@ -16,7 +16,7 @@ import { Card } from '../../components/common/Card';
 import { EmptyState } from '../../components/common/EmptyState';
 import { TopNavBar } from '../../components/common/TopNavBar';
 import { Snapshot, Row } from '../../types';
-import { money } from '../../finance';
+import { money, sortEntriesNewestFirst } from '../../finance';
 import { entryLabels } from '../../forms';
 import { useLanguage } from '../../i18n';
 import { BillImageViewerModal } from '../../components/bills/BillImageViewerModal';
@@ -123,8 +123,7 @@ export function HisabPage({
 
   // Filtered entries list
   const filteredEntries = useMemo(() => {
-    return [...data.entries]
-      .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+    return sortEntriesNewestFirst(data.entries)
       .filter((e) => {
         const matchesKind = kindFilter === 'ALL' || e.kind === kindFilter;
         const matchesSite = siteFilter === 'ALL' || e.site_id === siteFilter;
@@ -170,7 +169,7 @@ export function HisabPage({
         }
       >
         <View style={styles.container}>
-                    
+
 
           {/* 1. FINANCIAL SUMMARY OVERVIEW STRIP */}
           <View style={styles.statsSummaryGrid}>

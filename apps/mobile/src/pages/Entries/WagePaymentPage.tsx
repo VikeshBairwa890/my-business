@@ -17,7 +17,7 @@ import { Card } from '../../components/common/Card';
 import { TopNavBar } from '../../components/common/TopNavBar';
 import { CalendarPickerModal } from '../../components/common/CalendarPickerModal';
 import { Snapshot, Row } from '../../types';
-import { money, workerSummary } from '../../finance';
+import { money, workerSummary, sortEntriesNewestFirst, extractPaymentNarration } from '../../finance';
 import { today } from '../../forms';
 import { useLanguage } from '../../i18n';
 import { showToast } from '../../context/ToastContext';
@@ -89,10 +89,9 @@ export function WagePaymentPage({
 
   // Recent wage entries
   const recentPayments = useMemo(() => {
-    return data.entries
-      .filter((e) => !e.voided_at && e.kind === 'WAGE_PAYMENT')
-      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
-      .slice(0, 10);
+    return sortEntriesNewestFirst(
+      data.entries.filter((e) => !e.voided_at && e.kind === 'WAGE_PAYMENT')
+    ).slice(0, 10);
   }, [data.entries]);
 
   const handleSavePayment = () => {
@@ -113,9 +112,7 @@ export function WagePaymentPage({
       return;
     }
 
-    const descParts = [`Mode: ${formMode}`];
-    if (formRef.trim()) descParts.push(`Ref: ${formRef.trim()}`);
-    if (formNotes.trim()) descParts.push(formNotes.trim());
+    const cleanDescription = formNotes.trim() || 'Labour Wage Payment';
 
     onSave({
       site_id: formSiteId,
@@ -125,7 +122,7 @@ export function WagePaymentPage({
       amount: formAmount,
       mode: formMode,
       reference: formRef.trim(),
-      description: descParts.join(' • '),
+      description: cleanDescription,
     });
 
     // Reset Form
@@ -444,7 +441,7 @@ export function WagePaymentPage({
                           </Text>
                           <View style={styles.billItemMetaRow}>
                             <Text style={styles.billItemParty} numberOfLines={1}>
-                              🏢 {site?.name || 'Site'} • {p.description || 'Wage'}
+                              🏢 {site?.name || 'Site'} • {extractPaymentNarration(p.description, 'Wage')}
                             </Text>
                             <Text style={styles.billItemDate}>
                               • {String(p.date).slice(0, 10)}

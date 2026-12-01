@@ -21,6 +21,10 @@ import {
   getReadNotificationIds,
   saveReadNotificationIds,
 } from '../../storage/notificationStorage';
+import {
+  NotificationService,
+  useCustomNotifications,
+} from '../../services/notificationService';
 
 export { NotificationItem };
 
@@ -32,6 +36,7 @@ export interface NotificationsPageProps {
   refreshing?: boolean;
   readIds?: Set<string>;
   onUpdateReadIds?: (ids: Set<string>) => void;
+  scopeId?: string;
 }
 
 export function NotificationsPage({
@@ -42,26 +47,29 @@ export function NotificationsPage({
   refreshing = false,
   readIds: externalReadIds,
   onUpdateReadIds,
+  scopeId,
 }: NotificationsPageProps) {
   const [internalReadIds, setInternalReadIds] = useState<Set<string>>(new Set());
   const [remindItem, setRemindItem] = useState<NotificationItem | null>(null);
+  const resolvedScopeId = scopeId || data?.organization?.id || '';
 
   // Load persisted read IDs on mount if not provided externally
   useEffect(() => {
     if (!externalReadIds) {
-      getReadNotificationIds().then((ids) => {
+      getReadNotificationIds(resolvedScopeId).then((ids) => {
         setInternalReadIds(ids);
       });
     }
-  }, [externalReadIds]);
+  }, [externalReadIds, resolvedScopeId]);
 
   const activeReadIds = externalReadIds || internalReadIds;
+  const customNotifications = useCustomNotifications();
   const senderName = data?.organization?.name || data?.user?.name || 'ThekaBook';
 
-  // Generate dynamic contextual notifications from current snapshot data
+  // Generate dynamic contextual notifications from current snapshot data + NotificationService
   const rawNotifications: NotificationItem[] = useMemo(() => {
-    return generateNotificationItems(data, activeReadIds);
-  }, [data, activeReadIds]);
+    return generateNotificationItems(data, activeReadIds, customNotifications);
+  }, [data, activeReadIds, customNotifications]);
 
   // Handle Mark All Read
   const handleMarkAllRead = async () => {
@@ -70,7 +78,8 @@ export function NotificationsPage({
     if (onUpdateReadIds) {
       onUpdateReadIds(allIds);
     }
-    await saveReadNotificationIds(allIds);
+    NotificationService.markAllAsRead();
+    await saveReadNotificationIds(allIds, resolvedScopeId);
     showToast('All notifications marked as read', 's');
   };
 
@@ -82,7 +91,8 @@ export function NotificationsPage({
     if (onUpdateReadIds) {
       onUpdateReadIds(next);
     }
-    await saveReadNotificationIds(next);
+    NotificationService.markAsRead(item.id);
+    await saveReadNotificationIds(next, resolvedScopeId);
 
     if (item.actionTab) {
       onNavigateTab(item.actionTab, item.targetId);
@@ -105,6 +115,12 @@ export function NotificationsPage({
         return { name: 'calendar-outline' as const, color: '#2563EB', bg: '#EFF6FF' };
       case 'site':
         return { name: 'business-outline' as const, color: '#2563EB', bg: '#EFF6FF' };
+      case 'bill':
+        return { name: 'receipt-outline' as const, color: '#7C3AED', bg: '#F5F3FF' };
+      case 'alert':
+        return { name: 'warning-outline' as const, color: '#DC2626', bg: '#FEF2F2' };
+      case 'info':
+        return { name: 'notifications-outline' as const, color: '#2563EB', bg: '#EFF6FF' };
       default:
         return { name: 'shield-checkmark-outline' as const, color: '#059669', bg: '#ECFDF5' };
     }

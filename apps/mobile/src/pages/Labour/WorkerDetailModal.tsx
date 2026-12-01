@@ -15,7 +15,13 @@ import { Colors } from '../../theme/colors';
 import { AppIcon } from '../../components/icons/AppIcon';
 import { Badge } from '../../components/common/Badge';
 import { Row, Snapshot } from '../../types';
-import { money, workerSummary } from '../../finance';
+import {
+  money,
+  workerSummary,
+  sortEntriesNewestFirst,
+  extractPaymentNarration,
+  getPaymentModeVisual,
+} from '../../finance';
 
 export interface WorkerDetailModalProps {
   worker: Row | null;
@@ -139,16 +145,16 @@ export function WorkerDetailModal({
   // Payment History
   const workerPayments = useMemo(() => {
     if (!worker) return [];
-    return data.entries
-      .filter((e) => e.worker_id === worker.id && e.kind === 'WAGE_PAYMENT' && !e.voided_at)
-      .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    return sortEntriesNewestFirst(
+      data.entries.filter((e) => e.worker_id === worker.id && e.kind === 'WAGE_PAYMENT' && !e.voided_at)
+    );
   }, [data.entries, worker?.id]);
 
   const handleCall = () => {
     if (worker?.phone) {
       const cleaned = worker.phone.replace(/[^0-9+]/g, '');
       if (cleaned) {
-        Linking.openURL(`tel:${cleaned}`).catch(() => {});
+        Linking.openURL(`tel:${cleaned}`).catch(() => { });
       }
     }
   };
@@ -208,7 +214,7 @@ export function WorkerDetailModal({
                   </Text>
                 </View>
 
-                
+
               </View>
             </View>
 
@@ -293,8 +299,8 @@ export function WorkerDetailModal({
                     isPending
                       ? styles.balanceCardPending
                       : isAdvance
-                      ? styles.balanceCardAdvance
-                      : styles.balanceCardSettled,
+                        ? styles.balanceCardAdvance
+                        : styles.balanceCardSettled,
                   ]}
                 >
                   <View style={styles.balanceHeaderRow}>
@@ -303,8 +309,8 @@ export function WorkerDetailModal({
                         {isPending
                           ? 'Unpaid Wage Balance'
                           : isAdvance
-                          ? 'Advance Taken'
-                          : 'Settled Balance'}
+                            ? 'Advance Taken'
+                            : 'Settled Balance'}
                       </Text>
                       <Text
                         style={[
@@ -313,16 +319,16 @@ export function WorkerDetailModal({
                             color: isPending
                               ? '#B45309'
                               : isAdvance
-                              ? '#1D4ED8'
-                              : '#15803D',
+                                ? '#1D4ED8'
+                                : '#15803D',
                           },
                         ]}
                       >
                         {isPending
                           ? `${money(summary.balance)} Due`
                           : isAdvance
-                          ? `${money(-summary.balance)} Advance`
-                          : '₹0 Settled (Clear)'}
+                            ? `${money(-summary.balance)} Advance`
+                            : '₹0 Settled (Clear)'}
                       </Text>
                     </View>
 
@@ -527,34 +533,37 @@ export function WorkerDetailModal({
 
                 {workerPayments.length > 0 ? (
                   <View style={styles.logList}>
-                    {workerPayments.map((p) => (
-                      <View key={p.id} style={styles.logCard}>
-                        <View style={styles.logCardLeft}>
-                          <View style={styles.paymentIconBox}>
-                            <AppIcon
-                              name={p.mode === 'UPI' ? 'qr-code' : p.mode === 'BANK' ? 'business' : 'cash'}
-                              size={18}
-                              color="#15803D"
-                            />
+                    {workerPayments.map((p) => {
+                      const modeVisual = getPaymentModeVisual(p.mode);
+                      const narration = extractPaymentNarration(p.description, 'Labour Wage Payment');
+                      return (
+                        <View key={p.id} style={styles.logCard}>
+                          <View style={styles.logCardLeft}>
+                            <View style={[styles.paymentIconBox, { backgroundColor: modeVisual.bg, borderColor: modeVisual.border }]}>
+                              <AppIcon
+                                name={modeVisual.icon as any}
+                                size={14}
+                                color={modeVisual.color}
+                              />
+                            </View>
+
+                            <View style={styles.logMetaCol}>
+                              <Text style={styles.logSiteTitle}>
+                                {String(p.date || '').slice(0, 10)} • {modeVisual.label}
+                              </Text>
+                              <Text style={styles.paymentMetaDate} numberOfLines={2}>
+                                {narration}{p.reference ? ` • Ref: ${p.reference}` : ''}
+                              </Text>
+                            </View>
                           </View>
 
-                          <View style={styles.logMetaCol}>
-                            <Text style={styles.logSiteTitle}>
-                              {p.description || 'Labour Wage Payment'}
-                            </Text>
-                            <Text style={styles.paymentMetaDate}>
-                              Date: {p.date} • Mode: {p.mode || 'CASH'}
-                              {p.reference ? ` • Ref: ${p.reference}` : ''}
-                            </Text>
+                          <View style={styles.logCardRight}>
+                            <Text style={styles.paymentAmountText}>{money(p.amount)}</Text>
+                            <Text style={styles.paymentAmountLabel}>Paid Out</Text>
                           </View>
                         </View>
-
-                        <View style={styles.logCardRight}>
-                          <Text style={styles.paymentAmountText}>{money(p.amount)}</Text>
-                          <Text style={styles.paymentAmountLabel}>Paid Out</Text>
-                        </View>
-                      </View>
-                    ))}
+                      );
+                    })}
                   </View>
                 ) : (
                   <View style={styles.emptyInlineBox}>
@@ -1093,14 +1102,15 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   paymentIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
+    width: 32,
+    height: 32,
+    borderRadius: 9,
     backgroundColor: '#F0FDF4',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: '#BBF7D0',
+    flexShrink: 0,
   },
   paymentMetaDate: {
     fontSize: 11,

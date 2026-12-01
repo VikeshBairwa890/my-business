@@ -39,6 +39,7 @@ model Organization {
   requests     Request[]
   khataParties KhataParty[]
   khataEntries KhataEntry[]
+  bankAccounts BankAccount[]
 }
 
 // ==========================================
@@ -364,4 +365,42 @@ model KhataEntry {
 
   @@unique([orgId, id])
   @@index([orgId, partyId, date])
+}
+
+// ==========================================
+// 14. BANK ACCOUNTS (Contractor Firm & UPI)
+// ==========================================
+model BankAccount {
+  id            String       @id @default(uuid())
+  orgId         String
+  bankName      String
+  accountHolder String       @default("")
+  accountNumber String
+  ifscCode      String
+  accountType   String       @default("Current") // Current, Savings, Cash Credit (CC)
+  upiId         String?      @default("")
+  isPrimary     Boolean      @default(false)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @default(now()) @updatedAt
+
+  organization  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, id])
+  @@index([orgId, isPrimary])
+}
+
+// ==========================================
+// 15. VERIFICATION OTP CODES (SignUp & Password Reset)
+// ==========================================
+model VerificationOtp {
+  id        String   @id @default(uuid())
+  target    String
+  purpose   String   // SIGNUP, RESET
+  codeHash  String
+  expiresAt DateTime
+  attempts  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@unique([target, purpose])
+  @@index([expiresAt])
 }

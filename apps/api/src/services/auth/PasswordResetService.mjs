@@ -1,20 +1,6 @@
-import { randomInt } from 'node:crypto';
 import prisma from '../../prisma.mjs';
 import { hashPassword } from './password.util.mjs';
-
-// In-memory OTP storage with automatic expiry
-// Map<normalizedEmail, { otp: string, expiresAt: number, attempts: number }>
-const otpStore = new Map();
-
-// Periodic cleanup of expired tokens every 5 minutes
-setInterval(() => {
-  const now = Date.now();
-  for (const [email, record] of otpStore.entries()) {
-    if (record.expiresAt < now) {
-      otpStore.delete(email);
-    }
-  }
-}, 5 * 60 * 1000).unref();
+import { OtpService } from './OtpService.mjs';
 
 export class PasswordResetService {
   /**
@@ -40,26 +26,20 @@ export class PasswordResetService {
       throw error;
     }
 
-    // Generate secure 6-digit OTP
-    const otp = randomInt(100000, 999999).toString();
-    const expiresAt = Date.now() + 15 * 60 * 1000; // 15 minutes validity
-
-    otpStore.set(normalizedEmail, {
-      otp,
-      expiresAt,
-      attempts: 0,
-      userId: user.id,
+    const result = await OtpService.issueOtp({
+      target: normalizedEmail,
+      purpose: 'RESET',
+      subject: 'ThekaBook - Password Reset Code',
+      heading: 'Reset Your ThekaBook Password',
     });
-
-    // In a live SMTP setup, an email would be dispatched here.
-    // For fast contractor developer testing and reliability, return devOtp in response and console.
-    console.log(`[ThekaBook Security] Password reset OTP for ${normalizedEmail}: ${otp}`);
 
     return {
       ok: true,
-      message: 'A 6-digit verification code has been sent to your registered email.',
-      email: normalizedEmail,
-      devOtp: process.env.NODE_ENV !== 'production' ? otp : undefined,
+      message: result.deliveredViaEmail
+        ? 'A 6-digit verification code has been sent to your registered email.'
+        : 'A 6-digit verification code has been generated.',
+      email: result.email,
+      devOtp: result.devOtp,
     };
   }
 
@@ -68,55 +48,37 @@ export class PasswordResetService {
    */
   static async verifyAndReset({ email, otp, newPassword }) {
     const normalizedEmail = email.trim().toLowerCase();
-    const record = otpStore.get(normalizedEmail);
 
-    if (!record) {
-      const error = new Error('No reset request found or OTP has expired. Please request a new code.');
-      error.status = 400;
+    const user = await prisma.user.findUnique({
+      where: { email: normalizedEmail },
+      select: { id: true },
+    });
+
+    if (!user) {
+      const error = new Error('No account found with this email address.');
+      error.status = 404;
       throw error;
     }
 
-    if (Date.now() > record.expiresAt) {
-      otpStore.delete(normalizedEmail);
-      const error = new Error('Verification code has expired. Please request a new code.');
-      error.status = 400;
-      throw error;
-    }
+    await OtpService.verifyOtp({
+      target: normalizedEmail,
+      purpose: 'RESET',
+      otp,
+      consume: true,
+    });
 
-    if (record.attempts >= 5) {
-      otpStore.delete(normalizedEmail);
-      const error = new Error('Too many incorrect attempts. Please request a new code.');
-      error.status = 429;
-      throw error;
-    }
-
-    const cleanInputOtp = otp.toString().trim();
-    if (record.otp !== cleanInputOtp) {
-      record.attempts += 1;
-      const remaining = 5 - record.attempts;
-      const error = new Error(`Invalid verification code. ${remaining} attempt(s) remaining.`);
-      error.status = 400;
-      throw error;
-    }
-
-    // Hash the new password securely
     const passwordHash = await hashPassword(newPassword);
 
-    // Update user password and invalidate old active sessions
     await prisma.$transaction(async (tx) => {
       await tx.user.update({
-        where: { id: record.userId },
+        where: { id: user.id },
         data: { passwordHash },
       });
 
-      // Clear all existing sessions for this user for security
       await tx.session.deleteMany({
-        where: { userId: record.userId },
+        where: { userId: user.id },
       });
     });
-
-    // Clean up OTP record
-    otpStore.delete(normalizedEmail);
 
     return {
       ok: true,

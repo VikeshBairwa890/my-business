@@ -84,16 +84,16 @@ export function ReceivePaymentPage({
       return;
     }
 
-    const descParts = [`Mode: ${formMode}`];
-    if (formRef.trim()) descParts.push(`Ref: ${formRef.trim()}`);
-    if (formNotes.trim()) descParts.push(formNotes.trim());
+    const cleanDescription = formNotes.trim() || 'Client Payment Received';
 
     onSave({
       site_id: formSiteId,
       date: formDate,
       party: formParty.trim() || (selectedSite?.client_name || ''),
       amount: formAmount.trim(),
-      description: descParts.join(' • '),
+      mode: formMode,
+      reference: formRef.trim(),
+      description: cleanDescription,
     });
 
     // Reset Form fields

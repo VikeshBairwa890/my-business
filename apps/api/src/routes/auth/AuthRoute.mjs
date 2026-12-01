@@ -15,6 +15,7 @@ const authLimiter = rateLimit({
 });
 
 // Clean Express Route Mapping
+authRouter.post('/register/request-otp', authLimiter, AuthController.requestSignUpOtp);
 authRouter.post('/register', authLimiter, AuthController.register);
 authRouter.post('/login', authLimiter, AuthController.login);
 authRouter.post('/forgot-password', authLimiter, AuthController.forgotPassword);

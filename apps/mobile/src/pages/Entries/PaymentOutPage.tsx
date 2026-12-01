@@ -101,9 +101,13 @@ export function PaymentOutPage({
       return;
     }
 
-    const descParts = [`Mode: ${formMode}`];
-    if (formRef.trim()) descParts.push(`Ref: ${formRef.trim()}`);
-    if (formNotes.trim()) descParts.push(formNotes.trim());
+    const defaultDesc =
+      formKind === 'WAGE_PAYMENT'
+        ? 'Labour Wage Payment'
+        : formKind === 'MATERIAL'
+          ? 'Material Purchase'
+          : 'Site Expense';
+    const cleanDescription = formNotes.trim() || defaultDesc;
 
     const workerObj = data.workers.find((w) => w.id === formWorkerId);
     const partyName =
@@ -115,10 +119,13 @@ export function PaymentOutPage({
       formKind,
       {
         site_id: formSiteId,
+        ...(formKind === 'WAGE_PAYMENT' ? { worker_id: formWorkerId } : {}),
         date: formDate,
         party: partyName,
         amount: formAmount.trim(),
-        description: descParts.join(' • '),
+        mode: formMode,
+        reference: formRef.trim(),
+        description: cleanDescription,
         unit: 'job',
         quantity: '1',
       },

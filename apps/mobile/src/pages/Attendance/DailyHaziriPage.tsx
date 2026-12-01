@@ -98,9 +98,9 @@ export function DailyHaziriPage({
         site_id: parsed.siteId || (data.sites[0]?.id ? String(data.sites[0].id) : ''),
         worker_id: parsed.workerId,
         date: parsed.date,
-        units: parsed.units,
+        units: Number(parsed.units),
         amount: String(wageAmount),
-        overtime_minutes: '0',
+        overtime_minutes: 0,
         notes: parsed.notes || 'Marked via Voice Mic',
       },
     };

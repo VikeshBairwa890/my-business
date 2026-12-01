@@ -14,7 +14,13 @@ import { Colors } from '../../theme/colors';
 import { AppIcon } from '../../components/icons/AppIcon';
 import { Badge } from '../../components/common/Badge';
 import { Row, Snapshot } from '../../types';
-import { money, workerSummary } from '../../finance';
+import {
+  money,
+  workerSummary,
+  sortEntriesNewestFirst,
+  extractPaymentNarration,
+  getPaymentModeVisual,
+} from '../../finance';
 import { useLanguage } from '../../i18n';
 
 export interface WorkerDetailPageProps {
@@ -141,9 +147,9 @@ export function WorkerDetailPage({
 
   const workerPayments = useMemo(
     () =>
-      data.entries
-        .filter((e) => e.worker_id === worker.id && e.kind === 'WAGE_PAYMENT' && !e.voided_at)
-        .sort((a, b) => String(b.date).localeCompare(String(a.date))),
+      sortEntriesNewestFirst(
+        data.entries.filter((e) => e.worker_id === worker.id && e.kind === 'WAGE_PAYMENT' && !e.voided_at)
+      ),
     [data.entries, worker.id]
   );
 
@@ -403,19 +409,22 @@ export function WorkerDetailPage({
             {workerPayments.length > 0 ? (
               workerPayments.map((p, idx) => {
                 const dateInfo = formatDateSafely(p.date, lang);
-                const modeIcon = p.mode === 'UPI' ? 'qr-code' : p.mode === 'BANK' ? 'business' : 'cash';
-                const modeBg = p.mode === 'UPI' ? '#F5F3FF' : p.mode === 'BANK' ? '#EFF6FF' : '#F0FDF4';
-                const modeColor = p.mode === 'UPI' ? '#7C3AED' : p.mode === 'BANK' ? '#1D4ED8' : '#16A34A';
+                const modeVisual = getPaymentModeVisual(p.mode);
+                const narration = extractPaymentNarration(p.description, t('labourWage', 'Wage Payment'));
+                const narrationWithRef = p.reference
+                  ? `${narration} • ${t('ref', 'Ref')}: ${p.reference}`
+                  : narration;
                 return (
                   <View key={p.id} style={[styles.logRow, idx < workerPayments.length - 1 && styles.logRowBorder]}>
-                    <View style={[styles.modeBox, { backgroundColor: modeBg }]}>
-                      <AppIcon name={modeIcon as any} size={17} color={modeColor} />
+                    <View style={[styles.modeBox, { backgroundColor: modeVisual.bg, borderColor: modeVisual.border }]}>
+                      <AppIcon name={modeVisual.icon as any} size={13} color={modeVisual.color} />
                     </View>
                     <View style={styles.logMeta}>
-                      <Text style={styles.logSite} numberOfLines={1}>{p.description || t('labourWage', 'Wage Payment')}</Text>
-                      <Text style={styles.payMeta}>
-                        {dateInfo.full}{p.mode ? ` · ${p.mode}` : ''}{p.reference ? ` · ${t('ref', 'Ref')}: ${p.reference}` : ''}
-                      </Text>
+                      <View style={styles.payTopRow}>
+                        <Text style={styles.payDateTitle} numberOfLines={1}>{dateInfo.full || String(p.date).slice(0, 10)}</Text>
+                        <Text style={[styles.payModeText, { color: modeVisual.color }]}>• {modeVisual.label}</Text>
+                      </View>
+                      <Text style={styles.payNarration} numberOfLines={2}>{narrationWithRef}</Text>
                     </View>
                     <View style={styles.logAmount}>
                       <Text style={styles.payAmountVal}>{money(p.amount)}</Text>
@@ -539,8 +548,8 @@ const styles = StyleSheet.create({
   dateBox: { width: 44, height: 50, borderRadius: 11, backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#DBEAFE', alignItems: 'center', justifyContent: 'center' },
   dateDay: { fontSize: 18, fontWeight: '900', color: '#1E40AF', lineHeight: 20 },
   dateMonth: { fontSize: 10, fontWeight: '700', color: '#3B82F6', textTransform: 'uppercase' },
-  modeBox: { width: 44, height: 50, borderRadius: 11, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#E2E8F0' },
-  logMeta: { flex: 1, gap: 4 },
+  modeBox: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#E2E8F0', flexShrink: 0 },
+  logMeta: { flex: 1, gap: 3 },
   logSite: { fontSize: 13, fontWeight: '700', color: '#0F172A' },
   logBadges: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   shiftBadge: { paddingHorizontal: 7, paddingVertical: 2.5, borderRadius: 5, borderWidth: 1 },
@@ -552,6 +561,10 @@ const styles = StyleSheet.create({
   otBadge: { flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: '#FFFBEB', paddingHorizontal: 6, paddingVertical: 2.5, borderRadius: 5, borderWidth: 1, borderColor: '#FDE68A' },
   otText: { fontSize: 10, fontWeight: '700', color: '#D97706' },
   noteText: { fontSize: 11, color: '#94A3B8', fontStyle: 'italic' },
+  payTopRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  payDateTitle: { fontSize: 12.5, fontWeight: '700', color: '#0F172A' },
+  payModeText: { fontSize: 11, fontWeight: '700', letterSpacing: 0.2 },
+  payNarration: { fontSize: 12.5, color: '#475569', fontWeight: '500', lineHeight: 17 },
   payMeta: { fontSize: 11, color: '#94A3B8', fontWeight: '500' },
   logAmount: { alignItems: 'flex-end', gap: 2 },
   logAmountVal: { fontSize: 14, fontWeight: '900', color: '#2563EB' },

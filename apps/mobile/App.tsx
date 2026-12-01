@@ -27,15 +27,20 @@ import { AttendancePage, BulkAttendancePage, MarkAttendancePage } from './src/pa
 import { LabourPage, EditWorkerPage } from './src/pages/Labour';
 import { HisabPage, VoidEntryPage } from './src/pages/Hisab';
 import { ReportsPage } from './src/pages/Reports';
-import { ProfilePage } from './src/pages/Profile';
+import { ProfilePage, ProfileUpdateValues } from './src/pages/Profile';
 import { NotificationsPage } from './src/pages/Notifications';
 import {
   getReadNotificationIds,
   saveReadNotificationIds,
   getUnreadNotificationCount,
 } from './src/storage/notificationStorage';
+import { NotificationService, useCustomNotifications } from './src/services/notificationService';
 import { SettingsPage } from './src/pages/Settings';
-import { BanksPage } from './src/pages/Banks';
+import { BanksPage, BankCommandAction } from './src/pages/Banks';
+import {
+  syncCloudProfileAndBanksToDevice,
+  clearProfileAndBanksCache,
+} from './src/storage/profileStorage';
 import { PaymentsPage } from './src/pages/Payments';
 import { KhataPage } from './src/pages/Khata';
 import {
@@ -164,17 +169,25 @@ function MainApp() {
   const [showFabModal, setShowFabModal] = useState(false);
   const [showServerConfig, setShowServerConfig] = useState(false);
   const [readNotificationIds, setReadNotificationIds] = useState<Set<string>>(new Set());
+  const customNotifications = useCustomNotifications();
+  const notificationScopeId = user?.orgId || data?.organization?.id || user?.id || '';
 
-  // Load persistent read notification IDs on mount
+  // Load persistent read notification IDs & custom notifications scoped to the active account
   useEffect(() => {
-    getReadNotificationIds().then((ids) => {
+    if (!notificationScopeId) {
+      setReadNotificationIds(new Set());
+      void NotificationService.setScope('');
+      return;
+    }
+    getReadNotificationIds(notificationScopeId).then((ids) => {
       setReadNotificationIds(ids);
     });
-  }, []);
+    void NotificationService.setScope(notificationScopeId);
+  }, [notificationScopeId]);
 
   const unreadNotificationCount = useMemo(() => {
-    return getUnreadNotificationCount(data, readNotificationIds);
-  }, [data, readNotificationIds]);
+    return getUnreadNotificationCount(data, readNotificationIds, customNotifications);
+  }, [data, readNotificationIds, customNotifications]);
   const pendingRef = useRef<{ signature: string; key: string } | null>(null);
   const inFlightCommandsRef = useRef(0);
   const mutationSeqRef = useRef(0);
@@ -228,6 +241,7 @@ function MainApp() {
       if (mutationSeqRef.current === startSeq) {
         setData(snap);
         saveCachedSnapshot(snap);
+        void syncCloudProfileAndBanksToDevice(snap);
         if (snap?.user || snap?.organization) {
           updateUser({
             name: snap.user?.name || user?.name || '',
@@ -304,6 +318,9 @@ function MainApp() {
   }, [token]);
 
   async function handleLogin(newToken: string, newUser?: UserInfo) {
+    setData(null);
+    saveCachedSnapshot(null);
+    void clearProfileAndBanksCache();
     await setAuth(newToken, newUser || null);
   }
 
@@ -313,6 +330,9 @@ function MainApp() {
     } finally {
       setData(null);
       saveCachedSnapshot(null);
+      setReadNotificationIds(new Set());
+      void clearProfileAndBanksCache();
+      void NotificationService.setScope('');
       setSelectedSiteId(null);
       setIsNewSite(false);
       setTab('home');
@@ -411,7 +431,6 @@ function MainApp() {
     const mySeq = mutationSeqRef.current;
     closeForm();
     pendingRef.current = null;
-    showToast(successMsg, 's');
 
     setData((prev) => {
       if (!prev) return prev;
@@ -572,6 +591,7 @@ function MainApp() {
           return nextSnap;
         });
       }
+      showToast(successMsg, 's');
     } catch (e: any) {
       // Revert optimistic state cleanly and notify user
       if (mutationSeqRef.current === mySeq && prevSnapshot) {
@@ -589,7 +609,7 @@ function MainApp() {
     }
   }
 
-  async function handleUpdateProfile(values: { name?: string; organization_name?: string }) {
+  async function handleUpdateProfile(values: ProfileUpdateValues) {
     const prevSnapshot = data;
     mutationSeqRef.current += 1;
     const mySeq = mutationSeqRef.current;
@@ -601,11 +621,19 @@ function MainApp() {
         ...prev,
         user: {
           ...prev.user,
-          name: values.name ? values.name.trim() : prev.user.name,
+          ...(values.name ? { name: values.name.trim() } : {}),
+          ...(values.phone !== undefined ? { phone: values.phone.trim() } : {}),
         },
         organization: {
           ...prev.organization,
-          name: values.organization_name ? values.organization_name.trim() : prev.organization.name,
+          ...(values.organization_name ? { name: values.organization_name.trim() } : {}),
+          ...(values.phone !== undefined ? { phone: values.phone.trim() } : {}),
+          ...(values.state !== undefined ? { state: values.state.trim() } : {}),
+          ...(values.city !== undefined ? { city: values.city.trim() } : {}),
+          ...(values.address !== undefined ? { address: values.address.trim() } : {}),
+          ...(values.gstin !== undefined ? { gstin: values.gstin.trim().toUpperCase() } : {}),
+          ...(values.pan !== undefined ? { pan: values.pan.trim().toUpperCase() } : {}),
+          ...(values.logo !== undefined ? { logo: values.logo } : {}),
         },
       };
       saveCachedSnapshot(nextSnap);
@@ -616,6 +644,7 @@ function MainApp() {
       organizationName: values.organization_name
         ? values.organization_name.trim()
         : user?.organizationName || '',
+      ...(values.phone !== undefined ? { phone: values.phone.trim() } : {}),
     });
 
     // 2. Sync to backend in background without blocking Profile Save button
@@ -633,6 +662,116 @@ function MainApp() {
           refresh(token, true);
         }
         const errMsg = e?.message || 'Failed to update profile';
+        setError(errMsg);
+        showToast(errMsg, 'e');
+      })
+      .finally(() => {
+        inFlightCommandsRef.current = Math.max(0, inFlightCommandsRef.current - 1);
+        scheduleSilentRefresh(token);
+      });
+  }
+
+  function handleBankCommand(
+    action: BankCommandAction,
+    entityId: string,
+    payload: Record<string, any>
+  ) {
+    if (!data) return;
+    const prevSnapshot = data;
+    mutationSeqRef.current += 1;
+    const mySeq = mutationSeqRef.current;
+    const requestKey = commandKey();
+    const nowIso = new Date().toISOString();
+
+    setData((prev) => {
+      if (!prev) return prev;
+      const prevBanks = prev.bankAccounts ?? [];
+      let nextBanks = prevBanks;
+
+      if (action === 'bank.create') {
+        const shouldBePrimary = Boolean(payload.isPrimary) || prevBanks.length === 0;
+        const created: Row = {
+          id: entityId,
+          org_id: prev.organization?.id,
+          orgId: prev.organization?.id,
+          ...payload,
+          isPrimary: shouldBePrimary,
+          is_primary: shouldBePrimary,
+          created_at: nowIso,
+          updated_at: nowIso,
+        };
+        nextBanks = shouldBePrimary
+          ? [created, ...prevBanks.map((b) => ({ ...b, isPrimary: false, is_primary: false }))]
+          : [...prevBanks, created];
+      } else if (action === 'bank.update') {
+        const markPrimary = Boolean(payload.isPrimary);
+        nextBanks = prevBanks.map((b) => {
+          if (b.id === entityId) {
+            return {
+              ...b,
+              ...payload,
+              isPrimary: markPrimary,
+              is_primary: markPrimary,
+              updated_at: nowIso,
+            };
+          }
+          return markPrimary ? { ...b, isPrimary: false, is_primary: false } : b;
+        });
+      } else if (action === 'bank.setPrimary') {
+        nextBanks = prevBanks.map((b) => ({
+          ...b,
+          isPrimary: b.id === entityId,
+          is_primary: b.id === entityId,
+        }));
+      } else if (action === 'bank.delete') {
+        const removed = prevBanks.find((b) => b.id === entityId);
+        nextBanks = prevBanks.filter((b) => b.id !== entityId);
+        if ((removed?.isPrimary || removed?.is_primary) && nextBanks.length > 0) {
+          nextBanks[0] = { ...nextBanks[0], isPrimary: true, is_primary: true };
+        }
+      }
+
+      const nextSnap: Snapshot = { ...prev, bankAccounts: nextBanks };
+      saveCachedSnapshot(nextSnap);
+      return nextSnap;
+    });
+
+    inFlightCommandsRef.current += 1;
+    request('/commands', token, {
+      action,
+      entity_id: entityId,
+      data: payload,
+      key: requestKey,
+    })
+      .then((res) => {
+        if (!res?.record || action === 'bank.delete') return;
+        setData((prev) => {
+          if (!prev) return prev;
+          const prevBanks = prev.bankAccounts ?? [];
+          const exists = prevBanks.some((b) => b.id === res.record.id);
+          const isPrim = Boolean(res.record.isPrimary);
+          let nextBanks = exists
+            ? prevBanks.map((b) => {
+              if (b.id === res.record.id) return { ...b, ...res.record };
+              return isPrim ? { ...b, isPrimary: false, is_primary: false } : b;
+            })
+            : isPrim
+              ? [res.record, ...prevBanks.map((b) => ({ ...b, isPrimary: false, is_primary: false }))]
+              : [...prevBanks, res.record];
+          const nextSnap: Snapshot = { ...prev, bankAccounts: nextBanks };
+          saveCachedSnapshot(nextSnap);
+          return nextSnap;
+        });
+      })
+      .catch((e: any) => {
+        if (mutationSeqRef.current === mySeq && prevSnapshot) {
+          setData(prevSnapshot);
+          saveCachedSnapshot(prevSnapshot);
+          void syncCloudProfileAndBanksToDevice(prevSnapshot);
+        } else {
+          refresh(token, true);
+        }
+        const errMsg = e?.message || 'Could not sync bank account';
         setError(errMsg);
         showToast(errMsg, 'e');
       })
@@ -697,11 +836,11 @@ function MainApp() {
                         ? '/entry/extra'
                         : entryKind === 'SUPPLIER_PAYMENT'
                           ? '/entry/pay-bill'
-                        : entryKind === 'BULK_ATTENDANCE'
-                          ? '/attendance/daily'
-                          : newTab === 'home'
-                            ? '/'
-                            : `/${newTab}`);
+                          : entryKind === 'BULK_ATTENDANCE'
+                            ? '/attendance/daily'
+                            : newTab === 'home'
+                              ? '/'
+                              : `/${newTab}`);
       if (window.location.pathname !== targetUrl) {
         window.history.pushState(null, '', targetUrl);
       }
@@ -1075,7 +1214,6 @@ function MainApp() {
     const mySeq = mutationSeqRef.current;
     setError('');
     pendingRef.current = null;
-    showToast('New site created successfully', 's');
 
     setData((prev) => {
       if (!prev) return prev;
@@ -1084,6 +1222,7 @@ function MainApp() {
       const unitRate = Number(transformedData.unit_rate || 0);
       const contractAmt =
         pricing !== 'FIXED' ? Math.round(qty * unitRate) : Number(transformedData.contract_amount || 0);
+      const nowIso = new Date().toISOString();
       const optimisticSite: Row = {
         ...transformedData,
         id: entityId,
@@ -1110,6 +1249,8 @@ function MainApp() {
         start_date: String(transformedData.start_date || today()).slice(0, 10),
         end_date: transformedData.end_date ? String(transformedData.end_date).slice(0, 10) : null,
         status: transformedData.status || 'ONGOING',
+        createdAt: nowIso,
+        created_at: nowIso,
       };
       const nextSnap: Snapshot = {
         ...prev,
@@ -1140,6 +1281,7 @@ function MainApp() {
           return nextSnap;
         });
       }
+      showToast(lang === 'hi' ? 'नई साइट सफलतापूर्वक बन गई' : 'New site created successfully', 's');
     } catch (e: any) {
       if (mutationSeqRef.current === mySeq && prevSnapshot) {
         setData(prevSnapshot);
@@ -1220,6 +1362,7 @@ function MainApp() {
 
     // 1. Instant optimistic entry creation & immediate navigation (0ms wait!)
     const isSupplierPayment = kind === 'SUPPLIER_PAYMENT';
+    const stayedOnPayments = tab === 'payments' && !activeEntryKind;
     mutationSeqRef.current += 1;
     const mySeq = mutationSeqRef.current;
     setError('');
@@ -1228,13 +1371,13 @@ function MainApp() {
     setActiveEntryParams(null);
     if (isSupplierPayment) {
       navigate('ledger', '/ledger', null, false, null, null);
-    } else {
+    } else if (!stayedOnPayments) {
       navigate('home', '/', null, false, null, null);
     }
-    showToast(lang === 'hi' ? 'सफलतापूर्वक सुरक्षित हो गया' : 'Saved successfully', 's');
 
     setData((prev) => {
       if (!prev) return prev;
+      const nowIso = new Date().toISOString();
       const optimisticEntry: Row = {
         ...transformedData,
         id: entityId,
@@ -1258,6 +1401,8 @@ function MainApp() {
         voidedAt: null,
         void_reason: null,
         voidReason: null,
+        createdAt: nowIso,
+        created_at: nowIso,
       };
       const nextSnap: Snapshot = {
         ...prev,
@@ -1287,6 +1432,7 @@ function MainApp() {
           return nextSnap;
         });
       }
+      showToast(lang === 'hi' ? 'सफलतापूर्वक सुरक्षित हो गया' : 'Saved successfully', 's');
     } catch (e: any) {
       if (mutationSeqRef.current === mySeq && prevSnapshot) {
         setData(prevSnapshot);
@@ -1366,7 +1512,6 @@ function MainApp() {
 
     mutationSeqRef.current += 1;
     const mySeq = mutationSeqRef.current;
-    showToast(toastMsg, 's');
 
     // 1. Instant 0ms optimistic update
     setData((prev) => {
@@ -1499,6 +1644,7 @@ function MainApp() {
       key: requestKey,
     })
       .then((res) => {
+        showToast(toastMsg, 's');
         if (!res?.record) return;
         setData((prev) => {
           if (!prev) return prev;
@@ -1873,6 +2019,7 @@ function MainApp() {
                   refreshing={refreshing}
                   readIds={readNotificationIds}
                   onUpdateReadIds={setReadNotificationIds}
+                  scopeId={notificationScopeId}
                 />
               )}
 
@@ -1895,6 +2042,7 @@ function MainApp() {
                   onNavigateTab={handleNavigate}
                   onRefresh={() => refresh()}
                   refreshing={refreshing}
+                  onBankCommand={handleBankCommand}
                 />
               )}
 

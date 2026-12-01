@@ -62,10 +62,22 @@ const INDIAN_STATES = [
   'West Bengal',
 ];
 
+export interface ProfileUpdateValues {
+  name?: string;
+  organization_name?: string;
+  phone?: string;
+  state?: string;
+  city?: string;
+  address?: string;
+  gstin?: string;
+  pan?: string;
+  logo?: string;
+}
+
 interface ProfilePageProps {
   data: Snapshot;
   onBack: () => void;
-  onUpdateProfile?: (values: { name?: string; organization_name?: string }) => Promise<void> | void;
+  onUpdateProfile?: (values: ProfileUpdateValues) => Promise<void> | void;
   onLogout?: () => void;
   onRefresh?: () => void;
   refreshing?: boolean;
@@ -93,38 +105,55 @@ export function ProfilePage({
   const [showLogoViewer, setShowLogoViewer] = useState(false);
   const [confirmingDeleteLogo, setConfirmingDeleteLogo] = useState(false);
 
-  // Form State
+  // Form State (hydrated from cloud snapshot first, then device storage)
   const [form, setForm] = useState<BusinessProfileData>({
     contractorName: data.user.name || '',
     firmName: data.organization.name || '',
-    phone: '',
-    email: '',
-    state: 'Delhi NCR',
-    city: '',
-    address: '',
-    gstin: '',
-    pan: '',
-    logo: '',
+    phone: data.organization.phone || data.user.phone || '',
+    email: data.user.email || '',
+    state: data.organization.state || 'Delhi NCR',
+    city: data.organization.city || '',
+    address: data.organization.address || '',
+    gstin: data.organization.gstin || '',
+    pan: data.organization.pan || '',
+    logo: data.organization.logo || '',
   });
 
-  // Load saved profile data on mount
+  // Load saved profile data on mount and merge with cloud snapshot
   useEffect(() => {
     async function loadSavedProfile() {
       try {
         const parsed = await getBusinessProfile();
-        if (parsed) {
-          setForm((prev) => ({
-            ...prev,
-            ...parsed,
-            contractorName: data.user.name || parsed.contractorName || prev.contractorName,
-            firmName: data.organization.name || parsed.firmName || prev.firmName,
-            logo: parsed.logo || prev.logo || '',
-          }));
-        }
+        setForm((prev) => ({
+          ...prev,
+          ...(parsed || {}),
+          contractorName: data.user.name || parsed?.contractorName || prev.contractorName,
+          firmName: data.organization.name || parsed?.firmName || prev.firmName,
+          phone: data.organization.phone || data.user.phone || parsed?.phone || prev.phone,
+          email: data.user.email || parsed?.email || prev.email,
+          state: data.organization.state || parsed?.state || prev.state,
+          city: data.organization.city ?? parsed?.city ?? prev.city,
+          address: data.organization.address ?? parsed?.address ?? prev.address,
+          gstin: data.organization.gstin ?? parsed?.gstin ?? prev.gstin,
+          pan: data.organization.pan ?? parsed?.pan ?? prev.pan,
+          logo: data.organization.logo ?? parsed?.logo ?? prev.logo ?? '',
+        }));
       } catch { }
     }
     loadSavedProfile();
-  }, [data.user.name, data.organization.name]);
+  }, [
+    data.user.name,
+    data.user.phone,
+    data.user.email,
+    data.organization.name,
+    data.organization.phone,
+    data.organization.state,
+    data.organization.city,
+    data.organization.address,
+    data.organization.gstin,
+    data.organization.pan,
+    data.organization.logo,
+  ]);
 
   // Auto-dismiss notification
   useEffect(() => {
@@ -321,11 +350,18 @@ export function ProfilePage({
       // 1. Save locally in Storage
       await saveBusinessProfileData(form);
 
-      // 2. Sync core name & org with backend commands if changed
+      // 2. Sync full business & contractor profile with PostgreSQL backend
       if (onUpdateProfile) {
         await onUpdateProfile({
           name: form.contractorName.trim() || undefined,
           organization_name: form.firmName.trim() || undefined,
+          phone: form.phone.trim(),
+          state: form.state.trim(),
+          city: form.city.trim(),
+          address: form.address.trim(),
+          gstin: form.gstin.trim().toUpperCase(),
+          pan: form.pan.trim().toUpperCase(),
+          logo: form.logo || '',
         });
       }
 

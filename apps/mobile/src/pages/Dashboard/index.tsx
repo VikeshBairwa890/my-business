@@ -94,15 +94,18 @@ export function DashboardPage({
         if (profStr) {
           try {
             const p = JSON.parse(profStr);
-            if (p.firmName) setLocalFirmName(p.firmName);
-            if (p.contractorName) setLocalContractorName(p.contractorName);
+            setLocalFirmName(p.firmName || '');
+            setLocalContractorName(p.contractorName || '');
             if (!storedAvatar && (p.avatar || p.photo || p.image)) {
               storedAvatar = p.avatar || p.photo || p.image;
             }
           } catch { }
+        } else {
+          setLocalFirmName('');
+          setLocalContractorName('');
         }
 
-        if (storedAvatar) setLocalAvatar(storedAvatar);
+        setLocalAvatar(storedAvatar || null);
       } catch { }
     }
     loadSavedProfileInfo();
@@ -168,22 +171,22 @@ export function DashboardPage({
     });
   }, []);
 
-  // Compute live financial totals from snapshot
+  // Compute live financial totals from snapshot (strictly real data, 0 when empty)
   const stats = useMemo(() => {
     if (!data) {
       return {
-        totalToCollect: 18450000, // ₹1,84,500 demo/default if empty
-        totalToPay: 6230000,     // ₹62,300 demo/default if empty
-        weeklyEarnings: 3820000,  // ₹38,200 demo/default if empty
-        netCash: 12220000,
-        totalSites: 3,
-        runningSitesCount: 3,
-        totalWorkers: 48,
+        totalToCollect: 0,
+        totalToPay: 0,
+        weeklyEarnings: 0,
+        netCash: 0,
+        totalSites: 0,
+        runningSitesCount: 0,
+        totalWorkers: 0,
         todayPresent: 0,
       };
     }
 
-    const activeEntries = (data.entries || []).filter((e) => !e.voided_at);
+    const activeEntries = (data.entries || []).filter((e) => !e.voided_at && !e.voidedAt);
     let totalInflow = 0;
     let totalMaterial = 0;
     let totalLabour = 0;
@@ -199,7 +202,6 @@ export function DashboardPage({
       else if (e.kind === 'SUPPLIER_PAYMENT') totalSupplierPaid += amt;
     }
 
-    // Site summaries
     let totalContract = 0;
     let totalReceived = 0;
     for (const s of data.sites || []) {
@@ -208,89 +210,44 @@ export function DashboardPage({
       totalReceived += sum.received;
     }
 
-    const computedToCollect = Math.max(0, totalContract - totalReceived);
-    const computedToPay = Math.max(0, totalMaterial + totalExpense - totalSupplierPaid);
+    const totalToCollect = Math.max(0, totalContract - totalReceived);
+    const totalToPay = Math.max(0, totalMaterial + totalExpense - totalSupplierPaid);
     const netCash = totalInflow - (totalLabour + totalSupplierPaid);
-
-    // Fallback to sample figures if brand new empty account so UI doesn't look blank
-    const hasData = (data.sites?.length || 0) > 0 || (data.entries?.length || 0) > 0;
-    const totalToCollect = hasData ? computedToCollect : 18450000;
-    const totalToPay = hasData ? computedToPay : 6230000;
-    const weeklyEarnings = hasData ? Math.max(0, netCash) : 3820000;
+    const weeklyEarnings = Math.max(0, netCash);
+    const todayStr = today();
 
     return {
       totalToCollect,
       totalToPay,
       weeklyEarnings,
       netCash,
-      totalSites: hasData ? (data.sites || []).length : 3,
-      runningSitesCount: hasData ? (data.sites || []).filter((s) => s.status !== 'COMPLETED').length : 3,
-      totalWorkers: hasData ? (data.workers || []).filter((w) => w.active).length : 48,
+      totalSites: (data.sites || []).length,
+      runningSitesCount: (data.sites || []).filter((s) => s.status !== 'COMPLETED').length,
+      totalWorkers: (data.workers || []).filter((w) => w.active !== false).length,
       todayPresent: (data.attendance || []).filter(
-        (a) => String(a.date).slice(0, 10) === new Date().toISOString().slice(0, 10)
+        (a) => String(a.date).slice(0, 10) === todayStr && Number(a.units || 0) > 0
       ).length,
     };
   }, [data]);
 
-  // Top 5 running sites (with mock fallback if user has no sites yet)
+  // Top 5 running sites (strictly real sites, no mock data)
   const runningSites = useMemo(() => {
     const raw = (data?.sites || []).filter((s) => s.status !== 'COMPLETED');
-    if (raw.length > 0) {
-      let filtered = raw;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        filtered = raw.filter(
-          (s) =>
-            s.name.toLowerCase().includes(q) ||
-            (s.owner_name && s.owner_name.toLowerCase().includes(q)) ||
-            (s.address && s.address.toLowerCase().includes(q))
-        );
-      }
-      return filtered.slice(0, 5);
+    if (raw.length === 0) return [];
+    let filtered = raw;
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      filtered = raw.filter(
+        (s) =>
+          s.name.toLowerCase().includes(q) ||
+          (s.owner_name && s.owner_name.toLowerCase().includes(q)) ||
+          (s.address && s.address.toLowerCase().includes(q))
+      );
     }
-
-    // High quality initial sample sites matching the user's screenshot
-    return [
-      {
-        id: 'sample-1',
-        name: 'Sharma ji',
-        work_type: '3BHK Painting',
-        address: 'Malviya Nagar',
-        contract_amount: 15000000, // ₹1,50,000
-        spent: 10500000,           // ₹1,05,000 (70%)
-        workers_count: 4,
-        pending_balance: 4500000,  // ₹45,000
-        progress: 70,
-        status: 'In Progress',
-      },
-      {
-        id: 'sample-2',
-        name: 'Gupta Villa',
-        work_type: 'POP & Putty',
-        address: 'Mansarovar',
-        contract_amount: 22000000, // ₹2,20,000
-        spent: 13200000,           // ₹1,32,000 (60%)
-        workers_count: 6,
-        pending_balance: 8800000,  // ₹88,000
-        progress: 60,
-        status: 'In Progress',
-      },
-      {
-        id: 'sample-3',
-        name: 'Civil Lines Duplex',
-        work_type: 'Structure & Tile Work',
-        address: 'Civil Lines',
-        contract_amount: 38000000, // ₹3,80,000
-        spent: 32300000,           // ₹3,23,000 (85%)
-        workers_count: 8,
-        pending_balance: 5700000,  // ₹57,000
-        progress: 85,
-        status: 'In Progress',
-      },
-    ];
+    return filtered.slice(0, 5);
   }, [data?.sites, searchQuery]);
 
-  // Primary reminder calculation (highest pending party)
+  // Primary reminder calculation (highest real pending site or khata party)
   const khataDueTodayCount = useMemo(() => {
     const todayStr = today();
     const khataParties = data?.khataParties ?? [];
@@ -307,23 +264,35 @@ export function DashboardPage({
         if (sum.ownerBalance > 0) {
           return {
             title: `${money(sum.ownerBalance)} pending from ${s.owner_name || s.name}`,
-            sub: 'Payment overdue • Pending for 3 days',
+            sub: `Client payment due • ${s.name}`,
             rawAmount: money(sum.ownerBalance),
             partyName: s.owner_name || s.name,
           };
         }
       }
     }
-    return {
-      title: '₹30,000 pending from Verma ji',
-      sub: 'Overdue by 3 days',
-      rawAmount: '₹30,000',
-      partyName: 'Verma ji',
-    };
+    const khataParties = data?.khataParties ?? [];
+    const khataEntries = data?.khataEntries ?? [];
+    const pendingKhata = khataParties
+      .map((p) => computePartySummary(p, khataEntries))
+      .filter((s) => s.balance > 0)
+      .sort((a, b) => b.balance - a.balance)[0];
+
+    if (pendingKhata) {
+      return {
+        title: `${money(pendingKhata.balance)} pending from ${pendingKhata.party.name}`,
+        sub: 'Khata payment due • Tap Reminder to follow up',
+        rawAmount: money(pendingKhata.balance),
+        partyName: pendingKhata.party.name,
+      };
+    }
+
+    return null;
   }, [data]);
 
   // WhatsApp Reminder Handler
   const handleSendReminder = () => {
+    if (!reminderInfo) return;
     const text = `Hello ${reminderInfo.partyName}, payment reminder from ThekaBook: Your payment of ${reminderInfo.rawAmount} is pending. Please settle at your earliest convenience. Thank you!`;
     const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
     if (Platform.OS === 'web') {
@@ -527,19 +496,73 @@ export function DashboardPage({
         }
       >
         <View style={styles.bodyContainer}>
-          {/* Sites & Active Workers Two Separate Cards */}
+          {/* Sites & Active Workers Executive Fintech KPI Cards (View Only) */}
           <View style={[styles.summaryCardsRow, isDesktop && styles.desktopCard]}>
-            {/* Card 1: Total Sites */}
-            <View style={[styles.whiteCard, styles.statCardItem]}>
-              <Text style={styles.statCardLabel}>Total Sites</Text>
-              <Text style={styles.statCardValue}>{stats.totalSites}</Text>
-            </View>
+            {[
+              {
+                key: 'sites',
+                label: 'Total Sites',
+                value: stats.totalSites,
+                icon: 'business-outline',
+                accent: '#2563EB',
+                cardBg: '#F8FAFF',
+                cardBorder: '#DBEAFE',
+                iconBg: '#EFF6FF',
+                valueColor: '#1E3A8A',
+                glowBg: 'rgba(37, 99, 235, 0.07)',
+              },
+              {
+                key: 'workers',
+                label: 'Active Workers',
+                value: stats.totalWorkers,
+                icon: 'people-outline',
+                accent: '#16A34A',
+                cardBg: '#F7FEF9',
+                cardBorder: '#DCFCE7',
+                iconBg: '#ECFDF5',
+                valueColor: '#14532D',
+                glowBg: 'rgba(22, 163, 74, 0.07)',
+              },
+            ].map((card) => (
+              <View
+                key={card.key}
+                style={[
+                  styles.whiteCard,
+                  styles.statCardItem,
+                  {
+                    backgroundColor: card.cardBg,
+                    borderColor: card.cardBorder,
+                    borderTopColor: card.accent,
+                  },
+                ]}
+              >
+                <View
+                  style={[styles.statCardGlow, { backgroundColor: card.glowBg }]}
+                  pointerEvents="none"
+                />
+                <View style={styles.statCardWatermark} pointerEvents="none">
+                  <AppIcon name={card.icon} size={46} color={card.accent} />
+                </View>
 
-            {/* Card 2: Active Workers */}
-            <View style={[styles.whiteCard, styles.statCardItem]}>
-              <Text style={styles.statCardLabel}>Active Workers</Text>
-              <Text style={styles.statCardValue}>{stats.totalWorkers}</Text>
-            </View>
+                <View style={styles.statCardHeaderRow}>
+                  <Text style={styles.statCardLabel} numberOfLines={1}>
+                    {card.label}
+                  </Text>
+                  <View
+                    style={[
+                      styles.statCardIconChip,
+                      { backgroundColor: card.iconBg, borderColor: card.cardBorder },
+                    ]}
+                  >
+                    <AppIcon name={card.icon} size={15} color={card.accent} />
+                  </View>
+                </View>
+
+                <Text style={[styles.statCardValue, { color: card.valueColor }]}>
+                  {card.value}
+                </Text>
+              </View>
+            ))}
           </View>
 
           {/* ------------------------------------------------------- */}
@@ -579,30 +602,32 @@ export function DashboardPage({
           </View>
 
           {/* ------------------------------------------------------- */}
-          {/* 2C. REMINDER CARD ("Yaad dilao")                        */}
+          {/* 2C. REMINDER CARD (Only shown when real dues exist)     */}
           {/* ------------------------------------------------------- */}
-          <View style={[styles.reminderCard, isDesktop && styles.desktopCard]}>
-            <View style={styles.reminderTextWrap}>
-              <Text style={styles.reminderTitle} numberOfLines={1}>
-                {reminderInfo.title}
-              </Text>
-              <Text style={styles.reminderSub}>
-                {reminderInfo.sub}
-              </Text>
-            </View>
+          {reminderInfo ? (
+            <View style={[styles.reminderCard, isDesktop && styles.desktopCard]}>
+              <View style={styles.reminderTextWrap}>
+                <Text style={styles.reminderTitle} numberOfLines={1}>
+                  {reminderInfo.title}
+                </Text>
+                <Text style={styles.reminderSub}>
+                  {reminderInfo.sub}
+                </Text>
+              </View>
 
-            <Pressable
-              onPress={handleSendReminder}
-              style={({ pressed }) => [
-                styles.yaadDilaoBtn,
-                pressed && styles.itemPressed,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel="Reminder"
-            >
-              <Text style={styles.yaadDilaoBtnText}>Reminder</Text>
-            </Pressable>
-          </View>
+              <Pressable
+                onPress={handleSendReminder}
+                style={({ pressed }) => [
+                  styles.yaadDilaoBtn,
+                  pressed && styles.itemPressed,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Reminder"
+              >
+                <Text style={styles.yaadDilaoBtnText}>Reminder</Text>
+              </Pressable>
+            </View>
+          ) : null}
 
           {/* ------------------------------------------------------- */}
           {/* 2D. CHALU SITES (Running Sites List - Top 5)            */}
@@ -618,85 +643,96 @@ export function DashboardPage({
           </View>
 
           <View style={styles.sitesListContainer}>
-            {runningSites.map((site: any) => {
-              const isSample = site.id.startsWith('sample-');
-              let sum = null;
-              if (!isSample && data) {
-                sum = siteSummary(site, data.attendance || [], data.entries || []);
-              }
-
-              const contractVal = isSample ? site.contract_amount : (sum?.contract || Number(site.contract_amount || 0));
-              const spentVal = isSample ? site.spent : (sum?.cost || 0);
-              const progressPercent = isSample
-                ? site.progress
-                : contractVal > 0
+            {runningSites.length === 0 ? (
+              <View style={[styles.emptySitesCard, isDesktop && styles.desktopCard]}>
+                <View style={styles.emptySitesIconWrap}>
+                  <AppIcon name="business-outline" size={24} color="#2563EB" />
+                </View>
+                <Text style={styles.emptySitesTitle}>No active sites yet</Text>
+                <Text style={styles.emptySitesSub}>
+                  Create your first work site to start tracking attendance, material bills and payments.
+                </Text>
+                <Pressable
+                  onPress={() => (onOpenNewSite ? onOpenNewSite() : onNavigateTab('sites'))}
+                  style={({ pressed }) => [styles.emptySitesBtn, pressed && styles.itemPressed]}
+                >
+                  <AppIcon name="add" size={16} color="#FFFFFF" />
+                  <Text style={styles.emptySitesBtnText}>Add First Site</Text>
+                </Pressable>
+              </View>
+            ) : (
+              runningSites.map((site: any) => {
+                const sum = data ? siteSummary(site, data.attendance || [], data.entries || []) : null;
+                const contractVal = sum?.contract ?? Number(site.contract_amount || 0);
+                const spentVal = sum?.cost ?? 0;
+                const progressPercent = contractVal > 0
                   ? Math.min(100, Math.round((spentVal / contractVal) * 100))
                   : 0;
 
-              const workersCount = isSample
-                ? site.workers_count
-                : (data?.attendance || []).filter((a) => a.site_id === site.id).length || 2;
+                const workersCount = new Set(
+                  (data?.attendance || [])
+                    .filter((a) => a.site_id === site.id)
+                    .map((a) => a.worker_id)
+                ).size;
 
-              const pendingBalance = isSample
-                ? site.pending_balance
-                : Math.max(0, contractVal - (sum?.received || 0));
+                const pendingBalance = Math.max(0, contractVal - (sum?.received || 0));
+                const workType = site.work_type || site.owner_name || 'Construction Work';
+                const locationStr = site.address || site.owner_name || 'Project Site';
 
-              const workType = site.work_type || site.owner_name || 'Construction Work';
-              const locationStr = site.address || site.owner_name || 'Project Site';
-
-              return (
-                <Pressable
-                  key={site.id}
-                  onPress={() => {
-                    if (isSample) {
-                      onOpenNewSite?.() || onNavigateTab('sites');
-                    } else {
-                      onSelectSite?.(site.id) || onNavigateTab('sites');
-                    }
-                  }}
-                  style={({ pressed }) => [
-                    styles.siteItemCard,
-                    pressed && styles.itemPressed,
-                    isDesktop && styles.desktopCard,
-                  ]}
-                >
-                  {/* Top: Name — Work Type + Status Badge */}
-                  <View style={styles.siteTopRow}>
-                    <Text style={styles.siteTitleName} numberOfLines={1}>
-                      {site.name} — <Text style={styles.siteWorkType}>{workType}</Text>
-                    </Text>
-                    <View style={styles.chalRahaHaiBadge}>
-                      <Text style={styles.chalRahaHaiText}>In Progress</Text>
+                return (
+                  <Pressable
+                    key={site.id}
+                    onPress={() => {
+                      if (onSelectSite) {
+                        onSelectSite(site.id);
+                      } else {
+                        onNavigateTab('sites');
+                      }
+                    }}
+                    style={({ pressed }) => [
+                      styles.siteItemCard,
+                      pressed && styles.itemPressed,
+                      isDesktop && styles.desktopCard,
+                    ]}
+                  >
+                    {/* Top: Name — Work Type + Status Badge */}
+                    <View style={styles.siteTopRow}>
+                      <Text style={styles.siteTitleName} numberOfLines={1}>
+                        {site.name} — <Text style={styles.siteWorkType}>{workType}</Text>
+                      </Text>
+                      <View style={styles.chalRahaHaiBadge}>
+                        <Text style={styles.chalRahaHaiText}>In Progress</Text>
+                      </View>
                     </View>
-                  </View>
 
-                  {/* Location / Area */}
-                  <Text style={styles.siteLocationText} numberOfLines={1}>
-                    {locationStr}
-                  </Text>
-
-                  {/* Golden Progress Bar */}
-                  <View style={styles.progressBarTrack}>
-                    <View
-                      style={[
-                        styles.progressBarGoldenFill,
-                        { width: `${progressPercent}%` },
-                      ]}
-                    />
-                  </View>
-
-                  {/* Bottom: Progress % • Workers + Pending Amount */}
-                  <View style={styles.siteBottomRow}>
-                    <Text style={styles.siteProgressMeta}>
-                      {progressPercent}% completed • {workersCount} workers
+                    {/* Location / Area */}
+                    <Text style={styles.siteLocationText} numberOfLines={1}>
+                      {locationStr}
                     </Text>
-                    <Text style={styles.sitePendingAmount}>
-                      {money(pendingBalance)} pending
-                    </Text>
-                  </View>
-                </Pressable>
-              );
-            })}
+
+                    {/* Golden Progress Bar */}
+                    <View style={styles.progressBarTrack}>
+                      <View
+                        style={[
+                          styles.progressBarGoldenFill,
+                          { width: `${progressPercent}%` },
+                        ]}
+                      />
+                    </View>
+
+                    {/* Bottom: Progress % • Workers + Pending Amount */}
+                    <View style={styles.siteBottomRow}>
+                      <Text style={styles.siteProgressMeta}>
+                        {progressPercent}% completed • {workersCount} workers
+                      </Text>
+                      <Text style={styles.sitePendingAmount}>
+                        {money(pendingBalance)} pending
+                      </Text>
+                    </View>
+                  </Pressable>
+                );
+              })
+            )}
           </View>
 
           {/* ------------------------------------------------------- */}
@@ -1056,34 +1092,67 @@ const styles = StyleSheet.create({
     }),
   },
 
-  /* 2A. Two Separate Stat Cards Row */
+  /* 2A. Two Separate Top-Accent KPI Cards */
   summaryCardsRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'stretch',
     gap: 12,
     marginBottom: 16,
     width: '100%',
   },
   statCardItem: {
     flex: 1,
-    paddingVertical: 16,
-    paddingHorizontal: 16,
-    borderRadius: 16,
+    paddingVertical: 14,
+    paddingHorizontal: 15,
+    borderRadius: 18,
+    borderTopWidth: 3.5,
+    justifyContent: 'space-between',
+    position: 'relative',
+    overflow: 'hidden',
+    gap: 8,
+  },
+  statCardGlow: {
+    position: 'absolute',
+    right: -18,
+    bottom: -22,
+    width: 78,
+    height: 78,
+    borderRadius: 39,
+  },
+  statCardWatermark: {
+    position: 'absolute',
+    right: 4,
+    bottom: -6,
+    opacity: 0.08,
+  },
+  statCardHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  statCardIconChip: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
+    flexShrink: 0,
   },
   statCardLabel: {
-    fontSize: 13,
-    fontWeight: '600',
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '700',
     color: '#475569',
-    marginBottom: 2,
-    letterSpacing: 0.1,
+    textTransform: 'uppercase',
+    letterSpacing: 0.45,
   },
   statCardValue: {
-    fontSize: 26,
-    fontWeight: '800',
-    color: '#2563EB',
-    letterSpacing: -0.5,
+    fontSize: 28,
+    fontWeight: '900',
+    color: '#0F172A',
+    letterSpacing: -0.7,
   },
   monthCard: {
     padding: 16,
@@ -1284,6 +1353,54 @@ const styles = StyleSheet.create({
   sitesListContainer: {
     gap: 10,
     marginBottom: 18,
+  },
+  emptySitesCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+    ...Platform.select({
+      web: { boxShadow: '0 2px 8px rgba(0,0,0,0.03)' },
+      default: { elevation: 1 },
+    }),
+  },
+  emptySitesIconWrap: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#EFF6FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10,
+  },
+  emptySitesTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginBottom: 4,
+  },
+  emptySitesSub: {
+    fontSize: 12,
+    color: '#64748B',
+    textAlign: 'center',
+    lineHeight: 17,
+    marginBottom: 14,
+  },
+  emptySitesBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.primary,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 10,
+    gap: 6,
+  },
+  emptySitesBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
   },
   siteItemCard: {
     backgroundColor: '#FFFFFF',

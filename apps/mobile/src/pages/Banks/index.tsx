@@ -19,6 +19,8 @@ import { Colors } from '../../theme/colors';
 import { TopNavBar } from '../../components/common/TopNavBar';
 import { Snapshot } from '../../types';
 import { showToast } from '../../context/ToastContext';
+import { commandKey } from '../../api';
+import { BANK_STORAGE_KEY, PROFILE_STORAGE_KEY, saveBankAccountsStorage } from '../../storage/profileStorage';
 
 export interface BankAccount {
   id: string;
@@ -31,16 +33,19 @@ export interface BankAccount {
   isPrimary: boolean;
 }
 
+export type BankCommandAction = 'bank.create' | 'bank.update' | 'bank.delete' | 'bank.setPrimary';
+
 export interface BanksPageProps {
   data?: Snapshot | null;
   onBack: () => void;
   onNavigateTab?: (tabKey: string) => void;
   onRefresh?: () => void;
   refreshing?: boolean;
+  onBankCommand?: (action: BankCommandAction, entityId: string, payload: Record<string, any>) => void;
 }
 
-const STORAGE_KEY = 'thekabook_bank_accounts_v1';
-const PROFILE_KEY = 'thekabook_contractor_profile_v3';
+const STORAGE_KEY = BANK_STORAGE_KEY;
+const PROFILE_KEY = PROFILE_STORAGE_KEY;
 
 // Brand colors for Indian banks (fintech aesthetic)
 const getBankBrandColor = (bankName: string): string => {
@@ -65,6 +70,7 @@ export function BanksPage({
   onNavigateTab,
   onRefresh,
   refreshing = false,
+  onBankCommand,
 }: BanksPageProps) {
   const [accounts, setAccounts] = useState<BankAccount[]>([]);
   const [modalVisible, setModalVisible] = useState(false);
@@ -80,10 +86,26 @@ export function BanksPage({
   const [isPrimary, setIsPrimary] = useState(false);
   const [revealedIds, setRevealedIds] = useState<Set<string>>(new Set());
 
-  // Load accounts on mount
+  // Load accounts from cloud snapshot first, falling back to local cache
   useEffect(() => {
     async function loadAccounts() {
       try {
+        if (Array.isArray(data?.bankAccounts)) {
+          const cloudList: BankAccount[] = data.bankAccounts.map((b) => ({
+            id: String(b.id),
+            bankName: String(b.bankName ?? b.bank_name ?? ''),
+            accountHolder: String(b.accountHolder ?? b.account_holder ?? ''),
+            accountNumber: String(b.accountNumber ?? b.account_number ?? ''),
+            ifscCode: String(b.ifscCode ?? b.ifsc_code ?? ''),
+            accountType: (b.accountType ?? b.account_type ?? 'Current') as BankAccount['accountType'],
+            upiId: b.upiId || b.upi_id ? String(b.upiId ?? b.upi_id) : undefined,
+            isPrimary: Boolean(b.isPrimary ?? b.is_primary),
+          }));
+          setAccounts(cloudList);
+          await saveBankAccountsStorage(cloudList);
+          return;
+        }
+
         let storedStr: string | null = null;
         if (Platform.OS === 'web' && typeof localStorage !== 'undefined') {
           storedStr = localStorage.getItem(STORAGE_KEY);
@@ -93,13 +115,12 @@ export function BanksPage({
 
         if (storedStr) {
           const parsed = JSON.parse(storedStr);
-          if (Array.isArray(parsed) && parsed.length > 0) {
+          if (Array.isArray(parsed)) {
             setAccounts(parsed);
             return;
           }
         }
 
-        // If no bank accounts yet, check Profile storage or initialize sample account
         let defaultAccounts: BankAccount[] = [];
         let profileStr: string | null = null;
         if (Platform.OS === 'web' && typeof localStorage !== 'undefined') {
@@ -112,50 +133,30 @@ export function BanksPage({
           const prof = JSON.parse(profileStr);
           if (prof.bankName || prof.accountNumber) {
             defaultAccounts.push({
-              id: 'bank-profile-primary',
+              id: commandKey(),
               bankName: prof.bankName || 'State Bank of India',
               accountHolder: prof.contractorName || data?.user?.name || 'Contractor',
-              accountNumber: prof.accountNumber || '389201948291',
-              ifscCode: prof.ifscCode || 'SBIN0001234',
+              accountNumber: prof.accountNumber || '',
+              ifscCode: prof.ifscCode || '',
               accountType: 'Current',
-              upiId: prof.upiId || 'contractor@upi',
+              upiId: prof.upiId || '',
               isPrimary: true,
             });
           }
         }
 
-        if (defaultAccounts.length === 0) {
-          defaultAccounts = [
-            {
-              id: 'bank-default-1',
-              bankName: 'State Bank of India',
-              accountHolder: data?.user?.name || 'Rajesh Sharma',
-              accountNumber: '392019482910',
-              ifscCode: 'SBIN0004521',
-              accountType: 'Current',
-              upiId: 'sharmaconstruction@sbi',
-              isPrimary: true,
-            },
-          ];
-        }
-
         setAccounts(defaultAccounts);
-        saveAccountsToStorage(defaultAccounts);
+        if (defaultAccounts.length > 0) {
+          await saveBankAccountsStorage(defaultAccounts);
+        }
       } catch { }
     }
     loadAccounts();
-  }, [data]);
+  }, [data?.bankAccounts, data?.user?.name]);
 
   // Persist accounts
   const saveAccountsToStorage = async (list: BankAccount[]) => {
-    try {
-      const json = JSON.stringify(list);
-      if (Platform.OS === 'web' && typeof localStorage !== 'undefined') {
-        localStorage.setItem(STORAGE_KEY, json);
-      } else {
-        await SecureStore.setItemAsync(STORAGE_KEY, json);
-      }
-    } catch { }
+    await saveBankAccountsStorage(list);
   };
 
   const openBankForm = (mode: 'new' | 'edit') => {
@@ -231,34 +232,36 @@ export function BanksPage({
     }
 
     let updated: BankAccount[] = [];
+    const cleanPayload = {
+      bankName: bankName.trim(),
+      accountHolder: accountHolder.trim(),
+      accountNumber: accountNumber.trim(),
+      ifscCode: ifscCode.trim().toUpperCase(),
+      accountType,
+      upiId: upiId.trim(),
+      isPrimary: isPrimary || accounts.length === 0,
+    };
 
     if (editingId) {
       updated = accounts.map((item) => {
         if (item.id === editingId) {
           return {
             ...item,
-            bankName: bankName.trim(),
-            accountHolder: accountHolder.trim(),
-            accountNumber: accountNumber.trim(),
-            ifscCode: ifscCode.trim().toUpperCase(),
-            accountType,
-            upiId: upiId.trim() || undefined,
+            ...cleanPayload,
+            upiId: cleanPayload.upiId || undefined,
             isPrimary,
           };
         }
         return isPrimary ? { ...item, isPrimary: false } : item;
       });
+      onBankCommand?.('bank.update', editingId, { ...cleanPayload, isPrimary });
       showToast('Bank account updated successfully', 's');
     } else {
+      const newId = commandKey();
       const newAcc: BankAccount = {
-        id: `bank-${Date.now()}`,
-        bankName: bankName.trim(),
-        accountHolder: accountHolder.trim(),
-        accountNumber: accountNumber.trim(),
-        ifscCode: ifscCode.trim().toUpperCase(),
-        accountType,
-        upiId: upiId.trim() || undefined,
-        isPrimary: isPrimary || accounts.length === 0,
+        id: newId,
+        ...cleanPayload,
+        upiId: cleanPayload.upiId || undefined,
       };
 
       if (newAcc.isPrimary) {
@@ -266,6 +269,7 @@ export function BanksPage({
       } else {
         updated = [...accounts, newAcc];
       }
+      onBankCommand?.('bank.create', newId, cleanPayload);
       showToast('Bank account saved successfully', 's');
     }
 
@@ -284,6 +288,7 @@ export function BanksPage({
       }
       setAccounts(filtered);
       saveAccountsToStorage(filtered);
+      onBankCommand?.('bank.delete', id, {});
       showToast('Account removed', 's');
     };
 
@@ -307,6 +312,7 @@ export function BanksPage({
     }));
     setAccounts(updated);
     saveAccountsToStorage(updated);
+    onBankCommand?.('bank.setPrimary', id, { isPrimary: true });
     showToast('Default bank account updated', 's');
   };
 
@@ -517,11 +523,8 @@ export function BanksPage({
             </View>
             <Text style={styles.emptyTitle}>No Bank Accounts Added</Text>
             <Text style={styles.emptySub}>
-              Add your business account to show bank details on invoices and receipts.
+              Tap Add at the top right to save your business bank account & UPI details for invoices and receipts.
             </Text>
-            <Pressable style={styles.emptyAddBtn} onPress={handleOpenAdd}>
-              <Text style={styles.emptyAddBtnText}>Add Bank Account</Text>
-            </Pressable>
           </View>
         ) : (
           accounts.map((acc) => {
@@ -1060,19 +1063,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 18,
     maxWidth: 280,
-    marginBottom: 16,
-  },
-  emptyAddBtn: {
-    backgroundColor: '#1E40AF',
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderRadius: 10,
-    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
-  },
-  emptyAddBtnText: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#FFFFFF',
   },
 
   /* Modal */

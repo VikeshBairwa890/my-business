@@ -1,4 +1,5 @@
 import {
+  signUpOtpRequestSchema,
   signUpSchema,
   loginSchema,
   forgotPasswordSchema,
@@ -13,6 +14,24 @@ import { PasswordResetService } from '../../services/auth/PasswordResetService.m
  * Handles incoming HTTP requests, validates inputs, and calls dedicated services.
  */
 export class AuthController {
+  /**
+   * POST /auth/register/request-otp
+   * Generates a 6-digit email verification code prior to registration.
+   */
+  static async requestSignUpOtp(req, res) {
+    try {
+      const validatedData = signUpOtpRequestSchema.parse(req.body);
+      const result = await SignUpService.requestOtp(validatedData);
+      return res.status(200).json(result);
+    } catch (error) {
+      if (error.name === 'ZodError') {
+        const message = error.issues?.[0]?.message || 'Validation error';
+        return res.status(400).json({ error: message });
+      }
+      return res.status(error.status || 500).json({ error: error.message || 'Unable to send verification code' });
+    }
+  }
+
   /**
    * POST /auth/register
    * Registers a new contractor organization and owner account.

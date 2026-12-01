@@ -6,6 +6,7 @@ import { AttendanceService } from '../attendance/AttendanceService.mjs';
 import { EntryService } from '../entries/EntryService.mjs';
 import { LoginService } from '../auth/LoginService.mjs';
 import { KhataService } from '../khata/KhataService.mjs';
+import { BankService } from '../banks/BankService.mjs';
 import prisma from '../../prisma.mjs';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -96,6 +97,28 @@ const formatKhataEntry = (e) => ({
   updated_at: e.updatedAt,
 });
 
+const formatBankAccount = (b) => ({
+  id: b.id,
+  org_id: b.orgId,
+  orgId: b.orgId,
+  bankName: b.bankName,
+  bank_name: b.bankName,
+  accountHolder: b.accountHolder || '',
+  account_holder: b.accountHolder || '',
+  accountNumber: b.accountNumber,
+  account_number: b.accountNumber,
+  ifscCode: b.ifscCode,
+  ifsc_code: b.ifscCode,
+  accountType: b.accountType || 'Current',
+  account_type: b.accountType || 'Current',
+  upiId: b.upiId || '',
+  upi_id: b.upiId || '',
+  isPrimary: Boolean(b.isPrimary),
+  is_primary: Boolean(b.isPrimary),
+  created_at: b.createdAt,
+  updated_at: b.updatedAt,
+});
+
 function rememberCommand(cacheKey, digest, result) {
   if (recentCommandCache.size >= COMMAND_CACHE_MAX) {
     const oldestKey = recentCommandCache.keys().next().value;
@@ -124,23 +147,36 @@ export class SyncService {
       return cached.data;
     }
 
-    // Run all 9 database queries concurrently in a single Promise.all
-    const [org, user, sites, workers, attendances, entries, audits, khataParties, khataEntries] = await Promise.all([
+    // Run all database queries concurrently in a single Promise.all
+    const [org, user, sites, workers, attendances, entries, audits, khataParties, khataEntries, bankAccounts] = await Promise.all([
       prisma.organization.findUnique({
         where: { id: orgId },
-        select: { id: true, name: true, phone: true, revision: true },
+        select: {
+          id: true,
+          name: true,
+          phone: true,
+          gstin: true,
+          pan: true,
+          address: true,
+          city: true,
+          state: true,
+          pincode: true,
+          logo: true,
+          revision: true,
+        },
       }),
       prisma.user.findUnique({
         where: { id: userId },
-        select: { id: true, orgId: true, name: true, phone: true, email: true, createdAt: true },
+        select: { id: true, orgId: true, name: true, phone: true, email: true, avatar: true, createdAt: true },
       }),
       prisma.site.findMany({ where: { orgId }, orderBy: { createdAt: 'desc' } }),
       prisma.worker.findMany({ where: { orgId }, orderBy: { name: 'asc' } }),
       prisma.attendance.findMany({ where: { orgId }, orderBy: { date: 'asc' } }),
-      prisma.entry.findMany({ where: { orgId }, orderBy: { date: 'asc' } }),
+      prisma.entry.findMany({ where: { orgId }, orderBy: [{ date: 'desc' }, { createdAt: 'desc' }] }),
       prisma.audit.findMany({ where: { orgId }, orderBy: { createdAt: 'desc' }, take: 50 }),
       prisma.khataParty.findMany({ where: { orgId }, orderBy: { updatedAt: 'desc' } }),
       prisma.khataEntry.findMany({ where: { orgId }, orderBy: [{ date: 'asc' }, { createdAt: 'asc' }] }),
+      prisma.bankAccount.findMany({ where: { orgId }, orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] }),
     ]);
 
     // Format for frontend compatibility (both snake_case and camelCase)
@@ -150,6 +186,7 @@ export class SyncService {
     const formattedEntries = entries.map(formatEntry);
     const formattedKhataParties = khataParties.map(formatKhataParty);
     const formattedKhataEntries = khataEntries.map(formatKhataEntry);
+    const formattedBankAccounts = bankAccounts.map(formatBankAccount);
 
     const formattedAudits = audits.map(a => ({
       action: a.action,
@@ -166,6 +203,7 @@ export class SyncService {
       entries: formattedEntries,
       khataParties: formattedKhataParties,
       khataEntries: formattedKhataEntries,
+      bankAccounts: formattedBankAccounts,
       audit: formattedAudits,
     };
 
@@ -213,6 +251,11 @@ export class SyncService {
       [existingRequest, before] = await Promise.all([
         prisma.request.findUnique({ where: { orgId_key: { orgId, key } } }),
         KhataService.getPartyById(orgId, entity).catch(() => null),
+      ]);
+    } else if (action === 'bank.update') {
+      [existingRequest, before] = await Promise.all([
+        prisma.request.findUnique({ where: { orgId_key: { orgId, key } } }),
+        BankService.getById(orgId, entity).catch(() => null),
       ]);
     } else {
       existingRequest = await prisma.request.findUnique({
@@ -266,27 +309,65 @@ export class SyncService {
       after = await EntryService.create(orgId, data, entity);
       response = { record: formatEntry(after) };
     } else if (action === 'profile.update') {
+      const userData = {};
+      if (data.name !== undefined) {
+        const cleanName = String(data.name || '').trim();
+        if (cleanName) userData.name = cleanName;
+      }
+      if (data.phone !== undefined) {
+        userData.phone = String(data.phone || '').trim();
+      }
+
+      const orgData = {};
+      if (data.organization_name !== undefined || data.firmName !== undefined) {
+        const cleanOrgName = String(data.organization_name ?? data.firmName ?? '').trim();
+        if (cleanOrgName) orgData.name = cleanOrgName;
+      }
+      const optionalOrgFields = ['phone', 'gstin', 'pan', 'address', 'city', 'state', 'pincode', 'logo'];
+      optionalOrgFields.forEach((field) => {
+        if (data[field] !== undefined) {
+          orgData[field] = String(data[field] ?? '').trim();
+        }
+      });
+
       const updates = [];
-      if (data.name) {
+      if (Object.keys(userData).length > 0) {
         updates.push(
           prisma.user.update({
             where: { id: userId },
-            data: { name: String(data.name).trim() },
+            data: userData,
           })
         );
       }
-      if (data.organization_name) {
+      if (Object.keys(orgData).length > 0) {
         updates.push(
           prisma.organization.update({
             where: { id: orgId },
-            data: { name: String(data.organization_name).trim() },
+            data: orgData,
           })
         );
       }
       if (updates.length > 0) {
         await Promise.all(updates);
       }
-      after = { user_id: userId, name: data.name, organization_name: data.organization_name };
+      after = { user_id: userId, ...userData, ...orgData, organization_name: orgData.name };
+      response = { record: after };
+    } else if (action === 'bank.create') {
+      after = await BankService.create(orgId, data, entity);
+      response = { record: formatBankAccount(after) };
+    } else if (action === 'bank.update') {
+      if (!before) {
+        const err = new Error('Bank account not found');
+        err.status = 404;
+        throw err;
+      }
+      after = await BankService.update(orgId, entity, data, before);
+      response = { record: formatBankAccount(after) };
+    } else if (action === 'bank.setPrimary') {
+      after = await BankService.setPrimary(orgId, entity);
+      response = { record: formatBankAccount(after) };
+    } else if (action === 'bank.delete') {
+      after = await BankService.remove(orgId, entity);
       response = { record: after };
     } else if (action === 'khata.partyCreate') {
       after = await KhataService.createParty(orgId, data, entity);

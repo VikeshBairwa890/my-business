@@ -14,7 +14,6 @@ import { Colors } from '../../theme/colors';
 import { AppIcon } from '../../components/icons/AppIcon';
 import { Card } from '../../components/common/Card';
 import { Badge } from '../../components/common/Badge';
-import { Button } from '../../components/common/Button';
 import { MetricCard } from '../../components/common/MetricCard';
 import { SearchBar } from '../../components/common/SearchBar';
 import { EmptyState } from '../../components/common/EmptyState';
@@ -24,8 +23,6 @@ import { money, siteSummary } from '../../finance';
 import { parseSiteNotesAndDocs } from '../../components/sites/SiteFormModal';
 import { downloadSiteDocument, viewSiteDocument } from '../../report';
 import { useLanguage } from '../../i18n';
-import { BillImageViewerModal } from '../../components/bills/BillImageViewerModal';
-import { getDocFromIndexedDB, fetchDocFromServer } from '../../storage/docStorage';
 
 interface SitesPageProps {
   data: Snapshot;
@@ -123,43 +120,6 @@ export function SitesPage({
   const { width } = useWindowDimensions();
   const isDesktop = width > 768;
 
-  // Bill & Parchi photo viewer state
-  const [viewingDoc, setViewingDoc] = useState<{
-    url: string;
-    title: string;
-    date: string;
-    amount: number | string;
-    party: string;
-  } | null>(null);
-
-  const handleOpenDoc = async (docId: string, entry: Row) => {
-    try {
-      const local = await getDocFromIndexedDB(docId);
-      if (local && local.dataUrl) {
-        setViewingDoc({
-          url: local.dataUrl,
-          title: entry.description || 'Bill Photo',
-          date: String(entry.date).slice(0, 10),
-          amount: entry.amount,
-          party: entry.party || '',
-        });
-        return;
-      }
-      const remote = await fetchDocFromServer(docId);
-      if (remote && remote.blobUrl) {
-        setViewingDoc({
-          url: remote.blobUrl,
-          title: entry.description || 'Bill Photo',
-          date: String(entry.date).slice(0, 10),
-          amount: entry.amount,
-          party: entry.party || '',
-        });
-      }
-    } catch (err) {
-      console.warn('Could not open doc:', err);
-    }
-  };
-
   const site = selectedSiteId
     ? data.sites.find((s) => s.id === selectedSiteId)
     : null;
@@ -173,9 +133,6 @@ export function SitesPage({
       ? userNotes.split('\n').filter((l) => l.trim().length > 0)
       : [];
     const isLongNotes = noteLines.length > 4 || userNotes.length > 250;
-    const siteEntries = data.entries
-      .filter((e) => e.site_id === site.id)
-      .sort((a, b) => String(b.date).localeCompare(String(a.date)));
 
     const statusTheme = getSiteStatusTheme(site.status);
     const statusBadgeLabel =
@@ -668,209 +625,8 @@ export function SitesPage({
                 </View>
               </View>
             </Card>
-
-            {/* Site Action Buttons */}
-            {isDesktop ? (
-              <View style={styles.actionsWrapDesktop}>
-                <Button
-                  title={t('receivePayment', 'Receive Payment')}
-                  onPress={() => onOpenEntry('RECEIPT', site.id)}
-                  icon="arrow-down"
-                />
-                <Button
-                  title={t('navAttendance', 'Attendance')}
-                  variant="secondary"
-                  onPress={() => onOpenAttendance(site.id)}
-                  icon="calendar"
-                />
-                <Button
-                  title={t('materialBill', 'Material Bill')}
-                  variant="secondary"
-                  onPress={() => onOpenEntry('MATERIAL', site.id)}
-                  icon="cube"
-                />
-                <Button
-                  title={t('extraWork', 'Extra Work')}
-                  variant="secondary"
-                  onPress={() => onOpenEntry('EXTRA', site.id)}
-                  icon="add-circle"
-                />
-                <Button
-                  title={t('shareStatement', 'Share Statement')}
-                  variant="secondary"
-                  onPress={() => onShareReport(site.id)}
-                  icon="share-social"
-                />
-              </View>
-            ) : (
-              <View style={styles.actionsWrapMobile}>
-                {/* Row 1: Primary Receive Payment (Full Width) */}
-                <Button
-                  title={t('receivePayment', 'Receive Payment')}
-                  onPress={() => onOpenEntry('RECEIPT', site.id)}
-                  icon="arrow-down"
-                  style={styles.fullWidthActionBtn}
-                />
-
-                {/* Row 2: Attendance & Material Bill (50% each) */}
-                <View style={styles.actionGridRow}>
-                  <View style={styles.actionGridCol}>
-                    <Button
-                      title={t('navAttendance', 'Attendance')}
-                      variant="secondary"
-                      onPress={() => onOpenAttendance(site.id)}
-                      icon="calendar"
-                      style={styles.gridActionBtn}
-                    />
-                  </View>
-                  <View style={styles.actionGridCol}>
-                    <Button
-                      title={t('materialBill', 'Material Bill')}
-                      variant="secondary"
-                      onPress={() => onOpenEntry('MATERIAL', site.id)}
-                      icon="cube"
-                      style={styles.gridActionBtn}
-                    />
-                  </View>
-                </View>
-
-                {/* Row 3: Extra Work & Share Statement (50% each) */}
-                <View style={styles.actionGridRow}>
-                  <View style={styles.actionGridCol}>
-                    <Button
-                      title={t('extraWork', 'Extra Work')}
-                      variant="secondary"
-                      onPress={() => onOpenEntry('EXTRA', site.id)}
-                      icon="add-circle"
-                      style={styles.gridActionBtn}
-                    />
-                  </View>
-                  <View style={styles.actionGridCol}>
-                    <Button
-                      title={t('shareStatement', 'Share Statement')}
-                      variant="secondary"
-                      onPress={() => onShareReport(site.id)}
-                      icon="share-social"
-                      style={styles.gridActionBtn}
-                    />
-                  </View>
-                </View>
-              </View>
-            )}
-
-            {/* Site Ledger Entries */}
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>{t('siteLedger', 'Site Ledger')}</Text>
-              <Text style={styles.sectionSubtitle}>{t('allTransactionsForSite', 'All transactions for this site')}</Text>
-            </View>
-
-            <View style={styles.ledgerList}>
-              {siteEntries.map((e) => {
-                const isReceipt = e.kind === 'RECEIPT';
-                return (
-                  <Card key={e.id} style={styles.entryRow}>
-                    <View style={styles.entryLeft}>
-                      <View
-                        style={[
-                          styles.entryIcon,
-                          {
-                            backgroundColor: isReceipt
-                              ? Colors.successLight
-                              : Colors.surfaceSubtle,
-                          },
-                        ]}
-                      >
-                        <AppIcon
-                          name={
-                            isReceipt
-                              ? 'arrow-down'
-                              : e.kind === 'MATERIAL'
-                                ? 'cube'
-                                : 'arrow-up'
-                          }
-                          size={18}
-                          color={isReceipt ? Colors.success : Colors.textPrimary}
-                        />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.entryDesc}>{e.description}</Text>
-                        <Text style={styles.entryMeta}>
-                          {String(e.date).slice(0, 10)} • {e.kind}
-                          {e.party ? ` • ${e.party}` : ''}
-                        </Text>
-                        {e.reference ? (() => {
-                          const docMatch = String(e.reference).match(/\[doc:([^\]]+)\]/);
-                          const cleanRef = String(e.reference).replace(/\[doc:[^\]]+\]/g, '').trim();
-                          const docId = docMatch ? docMatch[1] : null;
-
-                          return (
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
-                              {cleanRef ? (
-                                <Text style={[styles.entryMeta, { color: '#64748B' }]}>
-                                  Ref: {cleanRef}
-                                </Text>
-                              ) : null}
-                              {docId ? (
-                                <Pressable
-                                  onPress={() => handleOpenDoc(docId, e)}
-                                  style={({ pressed }) => [
-                                    {
-                                      flexDirection: 'row',
-                                      alignItems: 'center',
-                                      gap: 3,
-                                      backgroundColor: '#EFF6FF',
-                                      paddingHorizontal: 7,
-                                      paddingVertical: 2,
-                                      borderRadius: 5,
-                                      borderWidth: 1,
-                                      borderColor: '#BFDBFE',
-                                    },
-                                    pressed && { opacity: 0.8 },
-                                  ]}
-                                >
-                                  <AppIcon name="image" size={11} color="#2563EB" />
-                                  <Text style={{ fontSize: 10, fontWeight: '700', color: '#1D4ED8' }}>
-                                    {lang === 'hi' ? '📸 पर्ची फोटो' : '📸 Bill Photo'}
-                                  </Text>
-                                </Pressable>
-                              ) : null}
-                            </View>
-                          );
-                        })() : null}
-                      </View>
-                    </View>
-                    <Text
-                      style={[
-                        styles.entryAmount,
-                        { color: isReceipt ? Colors.success : Colors.textPrimary },
-                      ]}
-                    >
-                      {isReceipt ? '+' : '-'} {money(e.amount)}
-                    </Text>
-                  </Card>
-                );
-              })}
-              {!siteEntries.length && (
-                <Text style={styles.emptyNotice}>
-                  {lang === 'hi' ? 'इस साइट के लिए अभी कोई लेन-देन दर्ज नहीं है।' : 'No expenses or receipts recorded for this site yet.'}
-                </Text>
-              )}
-            </View>
           </View>
         </ScrollView>
-
-        {/* Bill & Parchi Full Image Viewer Modal */}
-        {viewingDoc && (
-          <BillImageViewerModal
-            visible={!!viewingDoc}
-            imageUrl={viewingDoc.url}
-            title={viewingDoc.title}
-            date={viewingDoc.date}
-            amount={viewingDoc.amount}
-            party={viewingDoc.party}
-            onClose={() => setViewingDoc(null)}
-          />
-        )}
       </View>
     );
   }

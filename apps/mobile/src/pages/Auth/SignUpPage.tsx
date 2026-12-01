@@ -35,6 +35,11 @@ export function SignUpPage({ onLogin, onNavigateToLogin }: SignUpPageProps) {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [step, setStep] = useState<1 | 2>(1);
+  const [otp, setOtp] = useState('');
+  const [devOtp, setDevOtp] = useState<string | null>(null);
+  const [resendTimer, setResendTimer] = useState(30);
+  const [canResend, setCanResend] = useState(false);
   const [busy, setBusy] = useState(false);
   const [isRedirecting, setIsRedirecting] = useState(false);
   const [error, setError] = useState('');
@@ -49,6 +54,21 @@ export function SignUpPage({ onLogin, onNavigateToLogin }: SignUpPageProps) {
   const emailRef = useRef<TextInput>(null);
   const passwordRef = useRef<TextInput>(null);
   const confirmPasswordRef = useRef<TextInput>(null);
+  const otpRef = useRef<TextInput>(null);
+
+  useEffect(() => {
+    if (step !== 2 || resendTimer <= 0) return;
+    const interval = setInterval(() => {
+      setResendTimer((prev) => {
+        if (prev <= 1) {
+          setCanResend(true);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [step, resendTimer]);
 
   useEffect(() => {
     // 1. Native Keyboard listeners (iOS / Android)
@@ -102,9 +122,7 @@ export function SignUpPage({ onLogin, onNavigateToLogin }: SignUpPageProps) {
     }
   };
 
-  async function handleSignUp() {
-    if (busy || isRedirecting) return;
-
+  function validateSignUpFields(): boolean {
     const cleanName = name.trim();
     const cleanOrg = organization.trim();
     const cleanEmail = email.trim().toLowerCase();
@@ -112,28 +130,90 @@ export function SignUpPage({ onLogin, onNavigateToLogin }: SignUpPageProps) {
 
     if (!cleanName) {
       showToast('Please enter your full name', 'e');
-      return;
+      return false;
     }
     if (!cleanOrg) {
       showToast('Please enter your business or contractor firm name', 'e');
-      return;
+      return false;
     }
     if (!cleanEmail || !cleanEmail.includes('@')) {
       showToast('Please enter a valid email address', 'e');
-      return;
+      return false;
     }
     if (cleanPhone && cleanPhone.length !== 10) {
       showToast('Please enter a valid 10-digit mobile number', 'e');
-      return;
+      return false;
     }
     if (password.length < 8) {
       showToast('Password must be at least 8 characters long', 'e');
-      return;
+      return false;
     }
     if (password !== confirmPassword) {
       showToast('Passwords do not match. Please verify your password', 'e');
+      return false;
+    }
+    return true;
+  }
+
+  async function handleRequestSignUpOtp() {
+    if (busy || isRedirecting) return;
+    if (!validateSignUpFields()) return;
+
+    const cleanEmail = email.trim().toLowerCase();
+    setBusy(true);
+    setError('');
+
+    try {
+      const res = await request('/auth/register/request-otp', null, {
+        email: cleanEmail,
+      });
+      setDevOtp(res.devOtp || null);
+      setOtp('');
+      setStep(2);
+      setResendTimer(30);
+      setCanResend(false);
+      showToast(res.message || 'Verification code sent to your email', 's');
+      setTimeout(() => otpRef.current?.focus(), 250);
+    } catch (err: any) {
+      showToast(err.message || 'Unable to send verification code', 'e');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleResendOtp() {
+    if (!canResend || busy || isRedirecting) return;
+    setBusy(true);
+    setError('');
+    try {
+      const res = await request('/auth/register/request-otp', null, {
+        email: email.trim().toLowerCase(),
+      });
+      setDevOtp(res.devOtp || null);
+      setResendTimer(30);
+      setCanResend(false);
+      showToast('Verification code resent', 's');
+    } catch (err: any) {
+      showToast(err.message || 'Failed to resend code', 'e');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSignUp() {
+    if (busy || isRedirecting) return;
+    if (!validateSignUpFields()) return;
+
+    const cleanOtp = otp.trim();
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      showToast('Please enter the 6-digit verification code', 'e');
       return;
     }
+
+    const cleanName = name.trim();
+    const cleanOrg = organization.trim();
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanPhone = phone.trim().replace(/\D/g, '');
 
     setBusy(true);
     setError('');
@@ -145,13 +225,14 @@ export function SignUpPage({ onLogin, onNavigateToLogin }: SignUpPageProps) {
         phone: cleanPhone,
         email: cleanEmail,
         password,
+        otp: cleanOtp,
       });
 
       setIsRedirecting(true);
       await new Promise((r) => setTimeout(r, 350));
       await onLogin(result.token, result.user);
     } catch (err: any) {
-      showToast(err.message || 'Registration failed. Please check your information and retry.', 'e');
+      showToast(err.message || 'Verification or registration failed. Please retry.', 'e');
       setIsRedirecting(false);
       setBusy(false);
     }
@@ -213,22 +294,25 @@ export function SignUpPage({ onLogin, onNavigateToLogin }: SignUpPageProps) {
 
             {/* Page Header */}
             <View style={styles.headerWrap}>
-              <Text style={styles.title}>Create Contractor Account</Text>
+              <Text style={styles.title}>
+                {step === 1 ? 'Create Contractor Account' : 'Verify Your Email'}
+              </Text>
               <Text style={styles.subtitle}>
-                Manage sites, daily haziri, materials & profits in one place
+                {step === 1 ? (
+                  'Manage sites, daily haziri, materials & profits in one place'
+                ) : (
+                  <>
+                    Enter the 6-digit OTP code sent to{' '}
+                    <Text style={styles.emailHighlight}>{email.trim().toLowerCase()}</Text>
+                  </>
+                )}
               </Text>
             </View>
 
-            {/* Error Banner */}
-            {!!error && (
-              <View style={styles.errorBanner}>
-                <AppIcon name="alert-circle" size={17} color={Colors.danger} />
-                <Text style={styles.errorText}>{error}</Text>
-              </View>
-            )}
-
-            {/* Input Fields */}
-            <View style={styles.formFields}>
+            {step === 1 ? (
+              <>
+                {/* Input Fields */}
+                <View style={styles.formFields}>
               {/* Full Name */}
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>FULL NAME</Text>
@@ -481,15 +565,15 @@ export function SignUpPage({ onLogin, onNavigateToLogin }: SignUpPageProps) {
                     onFocus={() => handleFocus('confirmPassword', 430)}
                     onBlur={() => setFocusedField(null)}
                     returnKeyType="done"
-                    onSubmitEditing={handleSignUp}
+                    onSubmitEditing={handleRequestSignUpOtp}
                   />
                 </Pressable>
               </View>
             </View>
 
-            {/* Submit Button */}
+            {/* Step 1 Submit Button */}
             <Pressable
-              onPress={handleSignUp}
+              onPress={handleRequestSignUpOtp}
               disabled={busy}
               style={({ pressed }) => [
                 styles.submitBtn,
@@ -500,15 +584,114 @@ export function SignUpPage({ onLogin, onNavigateToLogin }: SignUpPageProps) {
               {busy ? (
                 <View style={styles.btnRow}>
                   <ActivityIndicator size="small" color="#FFFFFF" />
-                  <Text style={styles.submitBtnText}>Creating Account...</Text>
+                  <Text style={styles.submitBtnText}>Sending Verification Code...</Text>
                 </View>
               ) : (
                 <View style={styles.btnRow}>
-                  <Text style={styles.submitBtnText}>Create Account & Start</Text>
+                  <Text style={styles.submitBtnText}>Continue & Verify Email</Text>
                   <AppIcon name="arrow-forward" size={18} color="#FFFFFF" />
                 </View>
               )}
             </Pressable>
+              </>
+            ) : (
+              <>
+                {/* Preview OTP Quick-Fill Chip (when no SMTP service is configured) */}
+                {devOtp ? (
+                  <Pressable
+                    onPress={() => setOtp(devOtp)}
+                    style={styles.devOtpChip}
+                  >
+                    <AppIcon name="flash" size={13} color="#0284C7" />
+                    <Text style={styles.devOtpText}>
+                      Verification OTP: <Text style={styles.devOtpBold}>{devOtp}</Text> (Tap to auto-fill)
+                    </Text>
+                  </Pressable>
+                ) : null}
+
+                <View style={styles.formFields}>
+                  <View style={styles.inputGroup}>
+                    <View style={styles.labelRow}>
+                      <Text style={styles.inputLabel}>6-DIGIT VERIFICATION CODE (OTP)</Text>
+                      <Pressable
+                        onPress={() => {
+                          setStep(1);
+                          setError('');
+                        }}
+                      >
+                        <Text style={styles.changeEmailLink}>Edit Details</Text>
+                      </Pressable>
+                    </View>
+                    <Pressable
+                      onPress={() => {
+                        otpRef.current?.focus();
+                        handleFocus('otp', 40);
+                      }}
+                      style={[
+                        styles.inputField,
+                        focusedField === 'otp' && styles.inputFieldFocused,
+                      ]}
+                    >
+                      <View style={styles.inputIcon}>
+                        <AppIcon
+                          name="keypad-outline"
+                          size={18}
+                          color={focusedField === 'otp' ? Colors.accent : Colors.textSubtle}
+                        />
+                      </View>
+                      <TextInput
+                        ref={otpRef}
+                        style={[styles.textInput, styles.otpTextInput]}
+                        placeholder="••••••"
+                        placeholderTextColor={Colors.textSubtle}
+                        keyboardType="number-pad"
+                        maxLength={6}
+                        value={otp}
+                        onChangeText={setOtp}
+                        onFocus={() => handleFocus('otp', 40)}
+                        onBlur={() => setFocusedField(null)}
+                        returnKeyType="done"
+                        onSubmitEditing={handleSignUp}
+                      />
+                    </Pressable>
+                  </View>
+
+                  <View style={styles.resendRow}>
+                    {canResend ? (
+                      <Pressable onPress={handleResendOtp} disabled={busy}>
+                        <Text style={styles.resendActiveText}>Resend OTP Code</Text>
+                      </Pressable>
+                    ) : (
+                      <Text style={styles.resendTimerText}>
+                        Resend OTP in <Text style={styles.timerBold}>{resendTimer}s</Text>
+                      </Text>
+                    )}
+                  </View>
+                </View>
+
+                <Pressable
+                  onPress={handleSignUp}
+                  disabled={busy}
+                  style={({ pressed }) => [
+                    styles.submitBtn,
+                    busy && styles.submitBtnDisabled,
+                    pressed && styles.submitBtnPressed,
+                  ]}
+                >
+                  {busy ? (
+                    <View style={styles.btnRow}>
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                      <Text style={styles.submitBtnText}>Verifying & Creating Account...</Text>
+                    </View>
+                  ) : (
+                    <View style={styles.btnRow}>
+                      <Text style={styles.submitBtnText}>Verify & Create Account</Text>
+                      <AppIcon name="checkmark-circle" size={18} color="#FFFFFF" />
+                    </View>
+                  )}
+                </Pressable>
+              </>
+            )}
 
             {/* Link to Sign In */}
             <Pressable onPress={onNavigateToLogin} style={styles.switchRow}>
@@ -773,6 +956,60 @@ const styles = StyleSheet.create({
   eyeBtn: {
     padding: 6,
     marginLeft: 4,
+  },
+  emailHighlight: {
+    fontWeight: '700',
+    color: Colors.primary,
+  },
+  devOtpChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F0F9FF',
+    borderWidth: 1,
+    borderColor: '#BAE6FD',
+    borderRadius: 20,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    gap: 6,
+  },
+  devOtpText: {
+    fontSize: 12,
+    color: '#0369A1',
+    fontWeight: '500',
+  },
+  devOtpBold: {
+    fontWeight: '800',
+    color: '#0284C7',
+    letterSpacing: 1,
+  },
+  changeEmailLink: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: Colors.accent,
+  },
+  otpTextInput: {
+    fontSize: 18,
+    letterSpacing: 8,
+    fontWeight: '700',
+  },
+  resendRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginTop: -4,
+  },
+  resendTimerText: {
+    fontSize: 12,
+    color: Colors.textMuted,
+  },
+  timerBold: {
+    fontWeight: '700',
+    color: Colors.primary,
+  },
+  resendActiveText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.accent,
   },
   submitBtn: {
     backgroundColor: Colors.primary,
