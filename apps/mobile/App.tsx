@@ -18,6 +18,7 @@ import { BottomNav, TabItem } from './src/components/common/BottomNav';
 import { Button } from './src/components/common/Button';
 import { FormModal } from './src/ui';
 import { ServerConfigModal } from './src/components/common/ServerConfigModal';
+import { EditEntryModal, EditEntryValues } from './src/components/common/EditEntryModal';
 
 // Pages
 import { AuthPage } from './src/pages/Auth';
@@ -26,6 +27,7 @@ import { SitesPage, NewSitePage, EditSitePage } from './src/pages/Sites';
 import { AttendancePage, BulkAttendancePage, MarkAttendancePage } from './src/pages/Attendance';
 import { LabourPage, EditWorkerPage } from './src/pages/Labour';
 import { HisabPage, VoidEntryPage } from './src/pages/Hisab';
+import { AccountLedgerPage } from './src/pages/AccountLedger';
 import { ReportsPage } from './src/pages/Reports';
 import { ProfilePage, ProfileUpdateValues } from './src/pages/Profile';
 import { NotificationsPage } from './src/pages/Notifications';
@@ -123,6 +125,9 @@ function MainApp() {
       if (path === '/ledger' || path === '/hisab') {
         return { tab: 'ledger', selectedSiteId: null, selectedWorkerId: null, isNewSite: false, activeEntryKind: null };
       }
+      if (path === '/account-ledger') {
+        return { tab: 'account-ledger', selectedSiteId: null, selectedWorkerId: null, isNewSite: false, activeEntryKind: null };
+      }
       if (path === '/reports') {
         return { tab: 'reports', selectedSiteId: null, selectedWorkerId: null, isNewSite: false, activeEntryKind: null };
       }
@@ -163,6 +168,8 @@ function MainApp() {
   const [activeEntryParams, setActiveEntryParams] = useState<{ siteId?: string; workerId?: string; bill?: Row } | null>(null);
 
   const [form, setForm] = useState<FormSpec | null>(null);
+  const [editingEntry, setEditingEntry] = useState<Row | null>(null);
+  const [editBusy, setEditBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
@@ -610,65 +617,102 @@ function MainApp() {
   }
 
   async function handleUpdateProfile(values: ProfileUpdateValues) {
-    const prevSnapshot = data;
     mutationSeqRef.current += 1;
-    const mySeq = mutationSeqRef.current;
-
-    // 1. Instant optimistic profile update
-    setData((prev) => {
-      if (!prev) return prev;
-      const nextSnap: Snapshot = {
-        ...prev,
-        user: {
-          ...prev.user,
-          ...(values.name ? { name: values.name.trim() } : {}),
-          ...(values.phone !== undefined ? { phone: values.phone.trim() } : {}),
-        },
-        organization: {
-          ...prev.organization,
-          ...(values.organization_name ? { name: values.organization_name.trim() } : {}),
-          ...(values.phone !== undefined ? { phone: values.phone.trim() } : {}),
-          ...(values.state !== undefined ? { state: values.state.trim() } : {}),
-          ...(values.city !== undefined ? { city: values.city.trim() } : {}),
-          ...(values.address !== undefined ? { address: values.address.trim() } : {}),
-          ...(values.gstin !== undefined ? { gstin: values.gstin.trim().toUpperCase() } : {}),
-          ...(values.pan !== undefined ? { pan: values.pan.trim().toUpperCase() } : {}),
-          ...(values.logo !== undefined ? { logo: values.logo } : {}),
-        },
-      };
-      saveCachedSnapshot(nextSnap);
-      return nextSnap;
-    });
-    updateUser({
-      name: values.name ? values.name.trim() : user?.name || '',
-      organizationName: values.organization_name
-        ? values.organization_name.trim()
-        : user?.organizationName || '',
-      ...(values.phone !== undefined ? { phone: values.phone.trim() } : {}),
-    });
-
-    // 2. Sync to backend in background without blocking Profile Save button
     inFlightCommandsRef.current += 1;
-    request('/commands', token, {
-      action: 'profile.update',
-      data: values,
-      key: commandKey(),
-    })
-      .catch((e: any) => {
-        if (mutationSeqRef.current === mySeq && prevSnapshot) {
-          setData(prevSnapshot);
-          saveCachedSnapshot(prevSnapshot);
-        } else {
-          refresh(token, true);
-        }
-        const errMsg = e?.message || 'Failed to update profile';
-        setError(errMsg);
-        showToast(errMsg, 'e');
-      })
-      .finally(() => {
-        inFlightCommandsRef.current = Math.max(0, inFlightCommandsRef.current - 1);
-        scheduleSilentRefresh(token);
+
+    try {
+      // Wait for backend confirmation before persisting snapshot/user state
+      await request('/commands', token, {
+        action: 'profile.update',
+        data: values,
+        key: commandKey(),
       });
+
+      setData((prev) => {
+        if (!prev) return prev;
+        const nextSnap: Snapshot = {
+          ...prev,
+          user: {
+            ...prev.user,
+            ...(values.name ? { name: values.name.trim() } : {}),
+            ...(values.phone !== undefined ? { phone: values.phone.trim() } : {}),
+          },
+          organization: {
+            ...prev.organization,
+            ...(values.organization_name ? { name: values.organization_name.trim() } : {}),
+            ...(values.phone !== undefined ? { phone: values.phone.trim() } : {}),
+            ...(values.state !== undefined ? { state: values.state.trim() } : {}),
+            ...(values.city !== undefined ? { city: values.city.trim() } : {}),
+            ...(values.address !== undefined ? { address: values.address.trim() } : {}),
+            ...(values.gstin !== undefined ? { gstin: values.gstin.trim().toUpperCase() } : {}),
+            ...(values.pan !== undefined ? { pan: values.pan.trim().toUpperCase() } : {}),
+            ...(values.logo !== undefined ? { logo: values.logo } : {}),
+          },
+        };
+        saveCachedSnapshot(nextSnap);
+        return nextSnap;
+      });
+      updateUser({
+        name: values.name ? values.name.trim() : user?.name || '',
+        organizationName: values.organization_name
+          ? values.organization_name.trim()
+          : user?.organizationName || '',
+        ...(values.phone !== undefined ? { phone: values.phone.trim() } : {}),
+      });
+    } catch (e: any) {
+      const errMsg = e?.message || 'Failed to update profile';
+      setError(errMsg);
+      throw new Error(errMsg);
+    } finally {
+      inFlightCommandsRef.current = Math.max(0, inFlightCommandsRef.current - 1);
+      scheduleSilentRefresh(token);
+    }
+  }
+
+  async function handleUpdateEntry(entry: Row, values: EditEntryValues) {
+    setEditBusy(true);
+    inFlightCommandsRef.current += 1;
+    mutationSeqRef.current += 1;
+
+    try {
+      const res: any = await request('/commands', token, {
+        action: 'entry.update',
+        entity_id: entry.id,
+        data: values,
+        key: commandKey(),
+      });
+      const updatedRecord = res?.record;
+
+      setData((prev) => {
+        if (!prev) return prev;
+        const nextSnap: Snapshot = {
+          ...prev,
+          entries: (prev.entries || []).map((item) =>
+            item.id === entry.id
+              ? {
+                  ...item,
+                  ...values,
+                  ...(updatedRecord || {}),
+                  amount: Number(updatedRecord?.amount ?? values.amount),
+                  date: String(updatedRecord?.date ?? values.date).slice(0, 10),
+                }
+              : item
+          ),
+        };
+        saveCachedSnapshot(nextSnap);
+        return nextSnap;
+      });
+
+      setEditingEntry(null);
+      showToast(lang === 'hi' ? 'एंट्री अपडेट हो गई' : 'Entry updated successfully', 's');
+    } catch (e: any) {
+      const errMsg = e?.message || 'Failed to update entry';
+      showToast(errMsg, 'e');
+    } finally {
+      setEditBusy(false);
+      inFlightCommandsRef.current = Math.max(0, inFlightCommandsRef.current - 1);
+      scheduleSilentRefresh(token);
+    }
   }
 
   function handleBankCommand(
@@ -1149,6 +1193,13 @@ function MainApp() {
           setSelectedSiteId(null);
           setSelectedWorkerId(null);
           setSelectedKhataPartyId(path.replace('/khata/', ''));
+          setActiveEntryKind(null);
+        } else if (path === '/account-ledger') {
+          setTab('account-ledger');
+          setIsNewSite(false);
+          setSelectedSiteId(null);
+          setSelectedWorkerId(null);
+          setSelectedKhataPartyId(null);
           setActiveEntryKind(null);
         } else if (path === '/khata') {
           setTab('khata');
@@ -1988,6 +2039,17 @@ function MainApp() {
                 />
               )}
 
+              {tab === 'account-ledger' && (
+                <AccountLedgerPage
+                  data={data}
+                  onEditEntry={(entry) => setEditingEntry(entry)}
+                  onOpenProfile={() => handleNavigate('profile')}
+                  onBack={() => navigate('home', '/', null, false, null, null)}
+                  refreshing={refreshing}
+                  onRefresh={() => refresh()}
+                />
+              )}
+
               {tab === 'reports' && (
                 <ReportsPage
                   data={data}
@@ -2162,13 +2224,13 @@ function MainApp() {
                   style={styles.fabActionBtn}
                   onPress={() => {
                     setShowFabModal(false);
-                    openEntryPage('EXPENSE');
+                    navigate('account-ledger', '/account-ledger', null, false, null, null);
                   }}
                 >
-                  <View style={[styles.fabActionIconBox, { backgroundColor: '#FFE4E6' }]}>
-                    <Ionicons name="receipt" size={24} color="#E11D48" />
+                  <View style={[styles.fabActionIconBox, { backgroundColor: '#EEF2FF' }]}>
+                    <Ionicons name="book" size={24} color="#4338CA" />
                   </View>
-                  <Text style={styles.fabActionLabel}>Other Expense</Text>
+                  <Text style={styles.fabActionLabel}>Report</Text>
                 </Pressable>
               </View>
 
@@ -2187,6 +2249,19 @@ function MainApp() {
           visible={showServerConfig}
           onClose={() => setShowServerConfig(false)}
           onSaved={() => refresh()}
+        />
+
+        {/* Edit Entry Modal */}
+        <EditEntryModal
+          key={editingEntry?.id || 'edit-entry-none'}
+          visible={Boolean(editingEntry)}
+          entry={editingEntry}
+          sites={data?.sites || []}
+          busy={editBusy}
+          onClose={() => {
+            if (!editBusy) setEditingEntry(null);
+          }}
+          onSave={handleUpdateEntry}
         />
 
         {/* Fallback Form Modal (for any generic action) */}

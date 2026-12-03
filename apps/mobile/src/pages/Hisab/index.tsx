@@ -16,7 +16,7 @@ import { Card } from '../../components/common/Card';
 import { EmptyState } from '../../components/common/EmptyState';
 import { TopNavBar } from '../../components/common/TopNavBar';
 import { Snapshot, Row } from '../../types';
-import { money, sortEntriesNewestFirst } from '../../finance';
+import { money, sortEntriesNewestFirst, extractPaymentNarration } from '../../finance';
 import { entryLabels } from '../../forms';
 import { useLanguage } from '../../i18n';
 import { BillImageViewerModal } from '../../components/bills/BillImageViewerModal';
@@ -43,8 +43,6 @@ export function HisabPage({
 }: HisabPageProps) {
   const { t, lang } = useLanguage();
   const [search, setSearch] = useState('');
-  const [kindFilter, setKindFilter] = useState('ALL');
-  const [siteFilter, setSiteFilter] = useState('ALL');
 
   // Document photo viewer state
   const [viewingDoc, setViewingDoc] = useState<{
@@ -123,25 +121,21 @@ export function HisabPage({
 
   // Filtered entries list
   const filteredEntries = useMemo(() => {
-    return sortEntriesNewestFirst(data.entries)
-      .filter((e) => {
-        const matchesKind = kindFilter === 'ALL' || e.kind === kindFilter;
-        const matchesSite = siteFilter === 'ALL' || e.site_id === siteFilter;
-        if (!matchesKind || !matchesSite) return false;
-        if (!query) return true;
-
-        const desc = (e.description || '').toLowerCase();
-        const party = (e.party || '').toLowerCase();
-        const site = (data.sites.find((s) => s.id === e.site_id)?.name || '').toLowerCase();
-        const worker = (data.workers.find((w) => w.id === e.worker_id)?.name || '').toLowerCase();
-        return (
-          desc.includes(query) ||
-          party.includes(query) ||
-          site.includes(query) ||
-          worker.includes(query)
-        );
-      });
-  }, [data.entries, data.sites, data.workers, kindFilter, siteFilter, query]);
+    const sorted = sortEntriesNewestFirst(data.entries);
+    if (!query) return sorted;
+    return sorted.filter((e) => {
+      const desc = (e.description || '').toLowerCase();
+      const party = (e.party || '').toLowerCase();
+      const site = (data.sites.find((s) => s.id === e.site_id)?.name || '').toLowerCase();
+      const worker = (data.workers.find((w) => w.id === e.worker_id)?.name || '').toLowerCase();
+      return (
+        desc.includes(query) ||
+        party.includes(query) ||
+        site.includes(query) ||
+        worker.includes(query)
+      );
+    });
+  }, [data.entries, data.sites, data.workers, query]);
 
   return (
     <View style={styles.pageWrapper}>
@@ -230,90 +224,7 @@ export function HisabPage({
             </View>
           </View>
 
-          {/* 2. QUICK ACTION TILES (4 COLOR-CODED CARDS) */}
-          <View style={styles.quickActionsGrid}>
-            {/* Paisa Aaya */}
-            <Pressable
-              onPress={() => onOpenEntry('RECEIPT')}
-              style={({ pressed }) => [
-                styles.actionTile,
-                styles.actionTileReceipt,
-                pressed && { opacity: 0.88, transform: [{ scale: 0.98 }] },
-              ]}
-              accessibilityLabel="Record client payment received"
-            >
-              <View style={[styles.actionTileIcon, { backgroundColor: '#DCFCE7' }]}>
-                <AppIcon name="arrow-down-circle" size={20} color="#16A34A" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.actionTileTitle, { color: '#14532D' }]}>{t('receivePayment', 'Receive Payment')}</Text>
-                <Text style={styles.actionTileSub}>{t('receivePaymentSub', 'Client Payment')}</Text>
-              </View>
-              <AppIcon name="add" size={16} color="#16A34A" />
-            </Pressable>
-
-            {/* Material Bill */}
-            <Pressable
-              onPress={() => onOpenEntry('MATERIAL')}
-              style={({ pressed }) => [
-                styles.actionTile,
-                styles.actionTileMaterial,
-                pressed && { opacity: 0.88, transform: [{ scale: 0.98 }] },
-              ]}
-              accessibilityLabel="Record material cost bill"
-            >
-              <View style={[styles.actionTileIcon, { backgroundColor: '#FEF3C7' }]}>
-                <AppIcon name="cube" size={20} color="#D97706" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.actionTileTitle, { color: '#78350F' }]}>{t('materialBill', 'Material Bill')}</Text>
-                <Text style={styles.actionTileSub}>{t('cementPaintSand', 'Cement, Paint, Sand')}</Text>
-              </View>
-              <AppIcon name="add" size={16} color="#D97706" />
-            </Pressable>
-
-            {/* Labour Payment */}
-            <Pressable
-              onPress={() => onOpenEntry('WAGE_PAYMENT')}
-              style={({ pressed }) => [
-                styles.actionTile,
-                styles.actionTileLabour,
-                pressed && { opacity: 0.88, transform: [{ scale: 0.98 }] },
-              ]}
-              accessibilityLabel="Record labour payment"
-            >
-              <View style={[styles.actionTileIcon, { backgroundColor: '#EFF6FF' }]}>
-                <AppIcon name="wallet" size={20} color="#2563EB" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.actionTileTitle, { color: '#2563EB' }]}>{t('labourPay', 'Labour Pay')}</Text>
-                <Text style={styles.actionTileSub}>{t('wagesAndAdvance', 'Wages & Advance')}</Text>
-              </View>
-              <AppIcon name="add" size={16} color="#2563EB" />
-            </Pressable>
-
-            {/* Other Expense Bill */}
-            <Pressable
-              onPress={() => onOpenEntry('EXPENSE')}
-              style={({ pressed }) => [
-                styles.actionTile,
-                styles.actionTileExpense,
-                pressed && { opacity: 0.88, transform: [{ scale: 0.98 }] },
-              ]}
-              accessibilityLabel="Record other expense bill"
-            >
-              <View style={[styles.actionTileIcon, { backgroundColor: '#FEE2E2' }]}>
-                <AppIcon name="receipt" size={20} color="#DC2626" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.actionTileTitle, { color: '#7F1D1D' }]}>{t('expenseBill', 'Expense Bill')}</Text>
-                <Text style={styles.actionTileSub}>{t('chaiRentFuel', 'Chai, Rent, Fuel')}</Text>
-              </View>
-              <AppIcon name="add" size={16} color="#DC2626" />
-            </Pressable>
-          </View>
-
-          {/* 3. SEARCH & FILTER TOOLBAR */}
+          {/* 2. SEARCH & FILTER TOOLBAR */}
           <View style={styles.toolbarCard}>
             {/* Search Input */}
             <View style={styles.searchBox}>
@@ -331,96 +242,6 @@ export function HisabPage({
                 </Pressable>
               ) : null}
             </View>
-
-            {/* Category Filter Chips */}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.filterChipsRow}
-            >
-              {[
-                { key: 'ALL', label: t('allEntries', 'All Entries') },
-                { key: 'RECEIPT', label: t('paymentInFilter', 'Payment In') },
-                { key: 'MATERIAL', label: t('materialFilter', 'Material') },
-                { key: 'WAGE_PAYMENT', label: t('labourFilter', 'Labour') },
-                { key: 'EXPENSE', label: t('expenseFilter', 'Expense') },
-                { key: 'SUPPLIER_PAYMENT', label: t('billPaidFilter', 'Bill Paid') },
-              ].map((tab) => {
-                const isSelected = kindFilter === tab.key;
-                return (
-                  <Pressable
-                    key={tab.key}
-                    onPress={() => setKindFilter(tab.key)}
-                    style={[
-                      styles.filterChip,
-                      isSelected && styles.filterChipActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.filterChipText,
-                        isSelected && styles.filterChipTextActive,
-                      ]}
-                    >
-                      {tab.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-
-            {/* Site Chips if multiple sites exist */}
-            {data.sites.length > 1 ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.filterChipsRow}
-              >
-                <Pressable
-                  onPress={() => setSiteFilter('ALL')}
-                  style={[
-                    styles.siteFilterChip,
-                    siteFilter === 'ALL' && styles.siteFilterChipActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.siteFilterChipText,
-                      siteFilter === 'ALL' && styles.siteFilterChipTextActive,
-                    ]}
-                  >
-                    {t('allSitesFilterCount', 'All Sites ({count})').replace('{count}', String(data.sites.length))}
-                  </Text>
-                </Pressable>
-                {data.sites.map((site) => {
-                  const isSelected = siteFilter === site.id;
-                  return (
-                    <Pressable
-                      key={site.id}
-                      onPress={() => setSiteFilter(site.id)}
-                      style={[
-                        styles.siteFilterChip,
-                        isSelected && styles.siteFilterChipActive,
-                      ]}
-                    >
-                      <AppIcon
-                        name="business-outline"
-                        size={12}
-                        color={isSelected ? '#2563EB' : '#64748B'}
-                      />
-                      <Text
-                        style={[
-                          styles.siteFilterChipText,
-                          isSelected && styles.siteFilterChipTextActive,
-                        ]}
-                      >
-                        {site.name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            ) : null}
           </View>
 
           {/* 4. TRANSACTION ENTRIES LIST */}
@@ -483,68 +304,76 @@ export function HisabPage({
                       ? '#DC2626'
                       : '#2563EB';
 
+              const kindLabel = isReceipt
+                ? t('paymentIn', 'Payment In')
+                : isMaterial
+                  ? t('material', 'Material')
+                  : isWage
+                    ? t('labour', 'Labour')
+                    : isExpense
+                      ? t('expense', 'Expense')
+                      : t('billPaid', 'Bill Paid');
+
+              const rawDate = String(e.date || '').slice(0, 10);
+              const parsedDate = new Date(`${rawDate}T00:00:00`);
+              const formattedDate = Number.isNaN(parsedDate.getTime())
+                ? rawDate
+                : parsedDate.toLocaleDateString(lang === 'hi' ? 'hi-IN' : 'en-IN', {
+                  day: 'numeric',
+                  month: 'short',
+                  year: 'numeric',
+                });
+
+              const personName = workerName || e.party || '';
+              const metaSubtitle = personName
+                ? `${siteName || t('workSite', 'Work Site')} • ${personName}`
+                : (siteName || t('workSite', 'Work Site'));
+
+              const docMatch = e.reference ? String(e.reference).match(/\[doc:([^\]]+)\]/) : null;
+              const cleanRef = e.reference ? String(e.reference).replace(/\[doc:[^\]]+\]/g, '').trim() : '';
+              const docId = docMatch ? docMatch[1] : null;
+
+              const baseNarration = extractPaymentNarration(e.description, entryLabels[e.kind] || 'Entry');
+              const narrationText = cleanRef
+                ? `${baseNarration} • ${t('ref', 'Ref')}: ${cleanRef}`
+                : baseNarration;
+
               return (
                 <Card
                   key={e.id}
                   style={[
                     styles.entryCard,
-                    e.voided_at ? { opacity: 0.5 } : null,
+                    e.voided_at ? styles.entryCardVoided : null,
                   ]}
                 >
+                  {/* Row 1: Category Icon + Date/Type + Site/Party on Left, Amount + Mode on Right */}
                   <View style={styles.entryMainRow}>
-                    {/* Category Icon */}
                     <View style={[styles.entryIconBox, { backgroundColor: iconBg }]}>
-                      <AppIcon name={iconName as any} size={18} color={iconColor} />
+                      <AppIcon name={iconName as any} size={15} color={iconColor} />
                     </View>
 
-                    {/* Middle: Title, Meta, Site */}
-                    <View style={{ flex: 1, gap: 3 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        <Text style={styles.entryTitle} numberOfLines={1}>
-                          {e.description || entryLabels[e.kind] || 'Entry'}
-                        </Text>
-                        {e.voided_at ? (
-                          <View style={styles.voidTag}>
-                            <Text style={styles.voidTagText}>{t('voided', 'VOIDED')}</Text>
-                          </View>
-                        ) : null}
-                      </View>
-
-                      {/* Meta Subtitle */}
+                    <View style={styles.entryHeaderMetaCol}>
                       <View style={styles.entryMetaRow}>
-                        <Text style={styles.entryDateText}>
-                          {String(e.date).slice(0, 10)}
+                        <Text style={styles.entryDateText} numberOfLines={1}>
+                          {formattedDate}
                         </Text>
                         <Text style={styles.entryMetaDot}>•</Text>
-                        <Text style={styles.entrySiteText} numberOfLines={1}>
-                          {siteName || t('workSite', 'Work Site')}
+                        <Text style={[styles.entryKindText, { color: iconColor }]} numberOfLines={1}>
+                          {kindLabel}
                         </Text>
-                        {workerName ? (
-                          <>
-                            <Text style={styles.entryMetaDot}>•</Text>
-                            <Text style={styles.entryWorkerText} numberOfLines={1}>
-                              {workerName}
-                            </Text>
-                          </>
-                        ) : null}
-                        {e.party ? (
-                          <>
-                            <Text style={styles.entryMetaDot}>•</Text>
-                            <Text style={styles.entryPartyText} numberOfLines={1}>
-                              {e.party}
-                            </Text>
-                          </>
-                        ) : null}
                       </View>
+                      <Text style={styles.entrySitePartyText} numberOfLines={1} ellipsizeMode="tail">
+                        {metaSubtitle}
+                      </Text>
                     </View>
 
-                    {/* Amount & Mode */}
                     <View style={styles.entryAmountCol}>
                       <Text
                         style={[
                           styles.entryAmountText,
                           { color: isReceipt ? '#15803D' : '#0F172A' },
                         ]}
+                        numberOfLines={1}
                       >
                         {isReceipt ? '+' : '-'} {money(e.amount)}
                       </Text>
@@ -554,65 +383,65 @@ export function HisabPage({
                     </View>
                   </View>
 
-                  {/* Reference or Bill Breakdown if available */}
-                  {e.reference ? (() => {
-                    const docMatch = String(e.reference).match(/\[doc:([^\]]+)\]/);
-                    const cleanRef = String(e.reference).replace(/\[doc:[^\]]+\]/g, '').trim();
-                    const docId = docMatch ? docMatch[1] : null;
+                  {/* Row 2: Full-width Clean Narration Box */}
+                  <View style={styles.narrationStrip}>
+                    <Text style={styles.entryTitle} numberOfLines={2} ellipsizeMode="tail">
+                      {narrationText}
+                    </Text>
+                  </View>
 
-                    return (
-                      <View style={styles.refContainer}>
-                        {cleanRef ? (
-                          <View style={styles.refRow}>
-                            <AppIcon name="document-text-outline" size={12} color="#64748B" />
-                            <Text style={styles.refText}>{t('ref', 'Ref')}: {cleanRef}</Text>
+                  {/* Row 3: Consistent Compact Footer Strip */}
+                  <View style={styles.entryCardFooter}>
+                    <View style={styles.footerLeftWrap}>
+                      {e.voided_at ? (
+                        <>
+                          <View style={styles.voidTag}>
+                            <Text style={styles.voidTagText}>{t('voided', 'VOIDED')}</Text>
                           </View>
-                        ) : null}
-
-                        {docId ? (
-                          <Pressable
-                            onPress={() => handleOpenDoc(docId, e)}
-                            style={({ pressed }) => [
-                              styles.viewDocBadge,
-                              pressed && { opacity: 0.8, transform: [{ scale: 0.98 }] },
-                            ]}
-                          >
-                            <AppIcon name="image" size={12} color="#2563EB" />
-                            <Text style={styles.viewDocBadgeText}>
-                              {lang === 'hi' ? '📸 पर्ची फोटो देखें' : '📸 View Bill Photo'}
+                          {e.void_reason || e.voidReason ? (
+                            <Text style={styles.voidReasonText} numberOfLines={1} ellipsizeMode="tail">
+                              {e.void_reason || e.voidReason}
                             </Text>
-                          </Pressable>
-                        ) : null}
-                      </View>
-                    );
-                  })() : null}
-
-                  {/* Bottom Footer with Bill Payment Info & Actions */}
-                  {!e.voided_at ? (
-                    <View style={styles.entryCardFooter}>
-                      {isBill ? (
-                        <View style={styles.billStatusWrap}>
+                          ) : null}
+                        </>
+                      ) : isBill ? (
+                        <>
                           {pendingAmount > 0 ? (
                             <View style={styles.pendingTag}>
-                              <Text style={styles.pendingTagText}>
+                              <Text style={styles.pendingTagText} numberOfLines={1}>
                                 {t('pendingAmt', 'Pending: {amount}').replace('{amount}', money(pendingAmount))}
                               </Text>
                             </View>
                           ) : (
                             <View style={styles.paidTag}>
-                              <Text style={styles.paidTagText}>{t('fullPaid', 'Full Paid')}</Text>
+                              <Text style={styles.paidTagText} numberOfLines={1}>{t('fullPaid', 'Full Paid')}</Text>
                             </View>
                           )}
-                          {paid > 0 ? (
-                            <Text style={styles.paidSoFarText}>
+                          {paid > 0 && pendingAmount > 0 ? (
+                            <Text style={styles.paidSoFarText} numberOfLines={1}>
                               {t('paidAmount', '(Paid {amount})').replace('{amount}', money(paid))}
                             </Text>
                           ) : null}
-                        </View>
-                      ) : (
-                        <View />
-                      )}
+                        </>
+                      ) : null}
 
+                      {docId ? (
+                        <Pressable
+                          onPress={() => handleOpenDoc(docId, e)}
+                          style={({ pressed }) => [
+                            styles.viewDocBadge,
+                            pressed && { opacity: 0.8, transform: [{ scale: 0.98 }] },
+                          ]}
+                        >
+                          <AppIcon name="image" size={12} color="#2563EB" />
+                          <Text style={styles.viewDocBadgeText} numberOfLines={1}>
+                            {lang === 'hi' ? 'फोटो देखें' : 'Bill Photo'}
+                          </Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+
+                    {!e.voided_at ? (
                       <View style={styles.btnActionRow}>
                         {isBill && pendingAmount > 0 ? (
                           <Pressable
@@ -634,8 +463,12 @@ export function HisabPage({
                           <Text style={styles.voidBtnText}>{t('void', 'Void')}</Text>
                         </Pressable>
                       </View>
-                    </View>
-                  ) : null}
+                    ) : (
+                      <Text style={styles.voidedFootLabel}>
+                        {t('cancelledLabel', 'Cancelled')}
+                      </Text>
+                    )}
+                  </View>
                 </Card>
               );
             })}
@@ -676,26 +509,19 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#F8FAFC',
   },
-  refContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginVertical: 4,
-  },
   viewDocBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     backgroundColor: '#EFF6FF',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2.5,
+    borderRadius: 5,
     borderWidth: 1,
     borderColor: '#BFDBFE',
   },
   viewDocBadgeText: {
-    fontSize: 10.5,
+    fontSize: 10,
     fontWeight: '700',
     color: '#1D4ED8',
   },
@@ -723,11 +549,12 @@ const styles = StyleSheet.create({
   },
   statKpiCard: {
     flex: 1,
+    flexBasis: '48%',
     minWidth: 140,
     backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    padding: 12,
-    gap: 4,
+    borderRadius: 11,
+    padding: 10,
+    gap: 2,
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
@@ -750,12 +577,12 @@ const styles = StyleSheet.create({
   statKpiTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
   },
   statIconBadge: {
-    width: 22,
-    height: 22,
-    borderRadius: 6,
+    width: 20,
+    height: 20,
+    borderRadius: 5,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -764,77 +591,23 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   statKpiValue: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '900',
-    marginTop: 2,
+    marginTop: 1,
   },
   statKpiFoot: {
     fontSize: 10,
     color: '#64748B',
   },
 
-  /* 2. Quick Action Tiles */
-  quickActionsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
-  actionTile: {
-    flex: 1,
-    minWidth: '47%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 12,
-    borderRadius: 14,
-    borderWidth: 1,
-    gap: 10,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
-    shadowRadius: 3,
-    elevation: 1,
-  },
-  actionTileReceipt: {
-    backgroundColor: '#F0FDF4',
-    borderColor: '#BBF7D0',
-  },
-  actionTileMaterial: {
-    backgroundColor: '#FFFBEB',
-    borderColor: '#FDE68A',
-  },
-  actionTileLabour: {
-    backgroundColor: '#EFF6FF',
-    borderColor: '#BFDBFE',
-  },
-  actionTileExpense: {
-    backgroundColor: '#FEF2F2',
-    borderColor: '#FECACA',
-  },
-  actionTileIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  actionTileTitle: {
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  actionTileSub: {
-    fontSize: 10.5,
-    color: '#64748B',
-    marginTop: 1,
-  },
-
-  /* 3. Toolbar Box */
+  /* 2. Toolbar Box */
   toolbarCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    padding: 12,
+    borderRadius: 12,
+    padding: 8,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    gap: 10,
+    gap: 8,
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.03,
@@ -845,9 +618,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    height: 40,
+    borderRadius: 9,
+    paddingHorizontal: 10,
+    height: 36,
     borderWidth: 1,
     borderColor: '#CBD5E1',
     gap: 8,
@@ -857,60 +630,12 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#0F172A',
     backgroundColor: 'transparent',
-    paddingVertical: 4,
-  },
-  filterChipsRow: {
-    gap: 6,
     paddingVertical: 2,
-  },
-  filterChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: '#F1F5F9',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-  },
-  filterChipActive: {
-    backgroundColor: '#2563EB',
-    borderColor: '#2563EB',
-  },
-  filterChipText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#475569',
-  },
-  filterChipTextActive: {
-    color: '#FFFFFF',
-  },
-  siteFilterChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 7,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  siteFilterChipActive: {
-    backgroundColor: '#EFF6FF',
-    borderColor: '#93C5FD',
-  },
-  siteFilterChipText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#475569',
-  },
-  siteFilterChipTextActive: {
-    color: '#1D4ED8',
-    fontWeight: '800',
   },
 
   /* 4. Entries List */
   entriesListSection: {
-    gap: 10,
+    gap: 8,
   },
   listHeaderRow: {
     flexDirection: 'row',
@@ -919,7 +644,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   listHeaderTitle: {
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '800',
     color: '#0F172A',
   },
@@ -928,163 +653,181 @@ const styles = StyleSheet.create({
     color: '#64748B',
   },
   entryCard: {
-    padding: 14,
-    gap: 10,
+    width: '100%',
+    padding: 10,
+    gap: 6,
     backgroundColor: '#FFFFFF',
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: '#E2E8F0',
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 3,
+    shadowOpacity: 0.03,
+    shadowRadius: 2,
     elevation: 1,
+  },
+  entryCardVoided: {
+    opacity: 0.65,
+    backgroundColor: '#FAFAFA',
   },
   entryMainRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
+    alignItems: 'center',
+    gap: 8,
   },
   entryIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 11,
+    width: 30,
+    height: 30,
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
-  entryTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  voidTag: {
-    backgroundColor: '#FEF2F2',
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: '#FECACA',
-  },
-  voidTagText: {
-    fontSize: 9,
-    fontWeight: '900',
-    color: '#DC2626',
+  entryHeaderMetaCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 1,
   },
   entryMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    flexWrap: 'wrap',
   },
   entryDateText: {
-    fontSize: 11,
-    color: '#64748B',
-    fontWeight: '600',
+    fontSize: 12,
+    color: '#0F172A',
+    fontWeight: '700',
   },
   entryMetaDot: {
-    fontSize: 10,
+    fontSize: 9,
     color: '#CBD5E1',
   },
-  entrySiteText: {
+  entryKindText: {
     fontSize: 11,
-    color: '#2563EB',
-    fontWeight: '600',
+    fontWeight: '700',
+    flexShrink: 1,
   },
-  entryWorkerText: {
-    fontSize: 11,
-    color: '#7E22CE',
-    fontWeight: '600',
-  },
-  entryPartyText: {
+  entrySitePartyText: {
     fontSize: 11,
     color: '#475569',
+    fontWeight: '600',
+  },
+  narrationStrip: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderWidth: 1,
+    borderColor: '#F1F5F9',
+    minHeight: 26,
+    justifyContent: 'center',
+  },
+  entryTitle: {
+    fontSize: 12,
     fontWeight: '500',
+    color: '#1E293B',
+    lineHeight: 16,
+  },
+  voidTag: {
+    backgroundColor: '#FEF2F2',
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    flexShrink: 0,
+  },
+  voidTagText: {
+    fontSize: 8.5,
+    fontWeight: '900',
+    color: '#DC2626',
+  },
+  voidReasonText: {
+    fontSize: 10.5,
+    color: '#64748B',
+    fontStyle: 'italic',
+    flexShrink: 1,
+  },
+  voidedFootLabel: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#94A3B8',
+    flexShrink: 0,
   },
   entryAmountCol: {
     alignItems: 'flex-end',
-    gap: 4,
+    gap: 2,
+    flexShrink: 0,
   },
   entryAmountText: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '900',
   },
   modeBadge: {
     backgroundColor: '#F1F5F9',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 5,
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+    borderRadius: 4,
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
   modeBadgeText: {
-    fontSize: 9,
+    fontSize: 8.5,
     fontWeight: '800',
     color: '#475569',
-  },
-  refRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#F8FAFC',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-    alignSelf: 'flex-start',
-  },
-  refText: {
-    fontSize: 11,
-    color: '#64748B',
-    fontStyle: 'italic',
   },
   entryCardFooter: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 10,
+    paddingTop: 6,
     borderTopWidth: 1,
     borderTopColor: '#F1F5F9',
-    gap: 8,
+    gap: 6,
+    minHeight: 28,
   },
-  billStatusWrap: {
+  footerLeftWrap: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
     flexWrap: 'wrap',
+    gap: 5,
   },
   pendingTag: {
     backgroundColor: '#FFFBEB',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 5,
     borderWidth: 1,
     borderColor: '#FDE68A',
   },
   pendingTagText: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '800',
     color: '#B45309',
   },
   paidTag: {
     backgroundColor: '#F0FDF4',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 5,
     borderWidth: 1,
     borderColor: '#BBF7D0',
   },
   paidTagText: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '800',
     color: '#15803D',
   },
   paidSoFarText: {
-    fontSize: 10,
+    fontSize: 9.5,
     color: '#64748B',
   },
   btnActionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     marginLeft: 'auto',
   },
   payBillBtn: {
@@ -1092,30 +835,30 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     backgroundColor: '#EFF6FF',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 7,
+    paddingHorizontal: 8,
+    paddingVertical: 3.5,
+    borderRadius: 6,
     borderWidth: 1,
     borderColor: '#BFDBFE',
   },
   payBillBtnText: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '800',
     color: '#1D4ED8',
   },
   voidBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 3,
     backgroundColor: '#FEF2F2',
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 7,
+    paddingHorizontal: 7,
+    paddingVertical: 3.5,
+    borderRadius: 6,
     borderWidth: 1,
     borderColor: '#FECACA',
   },
   voidBtnText: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '700',
     color: '#DC2626',
   },

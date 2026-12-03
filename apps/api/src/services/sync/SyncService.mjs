@@ -257,6 +257,11 @@ export class SyncService {
         prisma.request.findUnique({ where: { orgId_key: { orgId, key } } }),
         BankService.getById(orgId, entity).catch(() => null),
       ]);
+    } else if (action === 'entry.update') {
+      [existingRequest, before] = await Promise.all([
+        prisma.request.findUnique({ where: { orgId_key: { orgId, key } } }),
+        EntryService.getById(orgId, entity).catch(() => null),
+      ]);
     } else {
       existingRequest = await prisma.request.findUnique({
         where: { orgId_key: { orgId, key } },
@@ -307,6 +312,14 @@ export class SyncService {
       response = { records: after.map(formatAttendance) };
     } else if (action === 'entry.create') {
       after = await EntryService.create(orgId, data, entity);
+      response = { record: formatEntry(after) };
+    } else if (action === 'entry.update') {
+      if (!before) {
+        const err = new Error('Entry not found');
+        err.status = 404;
+        throw err;
+      }
+      after = await EntryService.update(orgId, entity, data, before);
       response = { record: formatEntry(after) };
     } else if (action === 'profile.update') {
       const userData = {};

@@ -94,11 +94,9 @@ export function ProfilePage({
   const { width } = useWindowDimensions();
   const isDesktop = width > 768;
 
-  const scrollRef = useRef<ScrollView>(null);
   const fileInputRef = useRef<any>(null);
 
   const [saving, setSaving] = useState(false);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [statePickerOpen, setStatePickerOpen] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [uploadingLogo, setUploadingLogo] = useState(false);
@@ -154,14 +152,6 @@ export function ProfilePage({
     data.organization.pan,
     data.organization.logo,
   ]);
-
-  // Auto-dismiss notification
-  useEffect(() => {
-    if (successMsg) {
-      const timer = setTimeout(() => setSuccessMsg(null), 4000);
-      return () => clearTimeout(timer);
-    }
-  }, [successMsg]);
 
   useEffect(() => {
     if (copiedKey) {
@@ -228,7 +218,7 @@ export function ProfilePage({
             }
             setUploadingLogo(false);
             showToast(
-              lang === 'hi' ? 'लोगो सफलतापूर्वक चुना गया' : 'Logo selected successfully',
+              lang === 'hi' ? 'लोगो चुना गया' : 'Logo selected',
               's'
             );
           };
@@ -344,17 +334,36 @@ export function ProfilePage({
   };
 
   const handleSaveProfile = async () => {
-    setSaving(true);
-    setSuccessMsg(null);
-    try {
-      // 1. Save locally in Storage
-      await saveBusinessProfileData(form);
+    const cleanFirm = form.firmName.trim();
+    const cleanContractor = form.contractorName.trim();
 
-      // 2. Sync full business & contractor profile with PostgreSQL backend
+    if (!cleanFirm) {
+      showToast(
+        lang === 'hi'
+          ? 'कृपया फर्म / कंपनी का नाम दर्ज करें'
+          : 'Please enter Firm / Company Name',
+        'w'
+      );
+      return;
+    }
+
+    if (!cleanContractor) {
+      showToast(
+        lang === 'hi'
+          ? 'कृपया ठेकेदार / मालिक का नाम दर्ज करें'
+          : 'Please enter Contractor / Proprietor Name',
+        'w'
+      );
+      return;
+    }
+
+    setSaving(true);
+    try {
+      // 1. Sync full business & contractor profile with PostgreSQL backend first
       if (onUpdateProfile) {
         await onUpdateProfile({
-          name: form.contractorName.trim() || undefined,
-          organization_name: form.firmName.trim() || undefined,
+          name: cleanContractor,
+          organization_name: cleanFirm,
           phone: form.phone.trim(),
           state: form.state.trim(),
           city: form.city.trim(),
@@ -365,64 +374,58 @@ export function ProfilePage({
         });
       }
 
-      setSuccessMsg(
+      // 2. Persist locally in device storage only after backend succeeds
+      await saveBusinessProfileData({
+        ...form,
+        firmName: cleanFirm,
+        contractorName: cleanContractor,
+        gstin: form.gstin.trim().toUpperCase(),
+        pan: form.pan.trim().toUpperCase(),
+      });
+
+      showToast(
         lang === 'hi'
           ? 'फर्म और प्रोफ़ाइल की जानकारी सुरक्षित हो गई है।'
-          : 'Firm and contractor profile saved successfully.'
+          : 'Business & firm profile saved successfully.',
+        's'
       );
-
-      // Auto-scroll smoothly to top so user sees the confirmation popup banner
-      scrollRef.current?.scrollTo({ y: 0, animated: true });
     } catch (e: any) {
-      setSuccessMsg(`❌ Error: ${e.message}`);
-      scrollRef.current?.scrollTo({ y: 0, animated: true });
+      showToast(
+        e?.message ||
+        (lang === 'hi'
+          ? 'प्रोफ़ाइल सुरक्षित करने में त्रुटि हुई'
+          : 'Failed to save business profile'),
+        'e'
+      );
     } finally {
       setSaving(false);
     }
   };
 
-  const contractorDisplayName =
-    form.contractorName || data.user.name || data.organization.name || 'ThekaBook';
-  const firmDisplayName = form.firmName || data.organization.name || 'ThekaBook';
+  const firmDisplayName = data.organization.name || 'ThekaBook';
   const firmInitials = formatNameInitials(firmDisplayName, 'TB');
+  const savedState = data.organization.state || 'Delhi NCR';
+  const savedLocationLabel = data.organization.city
+    ? `${data.organization.city}, ${savedState}`
+    : savedState;
 
   return (
     <View style={styles.pageWrapper}>
       {/* Top Navigation Bar */}
       <TopNavBar
         title={t('businessProfile', 'Business & Firm Profile')}
-        subtitle={form.firmName || data.organization.name}
+        subtitle={data.organization.name}
         onBack={onBack}
         onRefresh={onRefresh}
         refreshing={refreshing}
       />
 
       <ScrollView
-        ref={scrollRef}
         style={styles.root}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
         <View style={[styles.container, isDesktop && styles.desktopContainer]}>
-          {/* Notification Banner */}
-          {successMsg ? (
-            <View style={styles.notificationBanner}>
-              <AppIcon
-                name={successMsg.includes('❌') || successMsg.toLowerCase().includes('error') ? 'alert-circle' : 'checkmark-circle'}
-                size={17}
-                color={successMsg.includes('❌') || successMsg.toLowerCase().includes('error') ? '#DC2626' : '#059669'}
-              />
-              <Text
-                style={[
-                  styles.notificationText,
-                  (successMsg.includes('❌') || successMsg.toLowerCase().includes('error')) && styles.notificationTextError,
-                ]}
-              >
-                {successMsg}
-              </Text>
-            </View>
-          ) : null}
-
           {/* ========================================================= */}
           {/* 1. ULTRA-PREMIUM EXECUTIVE CONTRACTOR HERO CARD */}
           {/* ========================================================= */}
@@ -448,15 +451,15 @@ export function ProfilePage({
                       )}
                     </View>
                   )}
-                  {/* Camera badge: clicking it directly changes the logo */}
+                  {/* Camera badge: opens viewer when logo exists, picker when empty */}
                   <Pressable
                     onPress={(e) => {
                       e.stopPropagation?.();
-                      handleOpenLogoPicker();
+                      handleAvatarPress();
                     }}
                     hitSlop={6}
                     style={styles.avatarCameraBadge}
-                    accessibilityLabel="Change company logo"
+                    accessibilityLabel={form.logo ? 'View or change company logo' : 'Upload company logo'}
                   >
                     {uploadingLogo ? (
                       <ActivityIndicator size="small" color="#FFFFFF" />
@@ -470,7 +473,7 @@ export function ProfilePage({
               <View style={styles.heroMainInfo}>
                 <View style={styles.firmTitleRow}>
                   <Text style={styles.firmTitle} numberOfLines={2}>
-                    {form.firmName || data.organization.name || 'ThekaBook Business'}
+                    {data.organization.name || 'ThekaBook Business'}
                   </Text>
                   <View style={styles.verifiedBadge}>
                     <AppIcon name="shield-checkmark" size={12} color="#15803D" />
@@ -481,22 +484,15 @@ export function ProfilePage({
                 <View style={styles.proprietorRow}>
                   <AppIcon name="person-outline" size={13} color="#475569" />
                   <Text style={styles.proprietorText} numberOfLines={1}>
-                    {form.contractorName || data.user.name || 'Contractor / Owner'}
+                    {data.user.name || 'Contractor / Owner'}
                   </Text>
                 </View>
 
                 <View style={styles.metaRow}>
-                  {form.city ? (
-                    <View style={styles.metaPill}>
-                      <AppIcon name="location-outline" size={11} color="#2563EB" />
-                      <Text style={styles.metaPillText} numberOfLines={1}>{form.city}, {form.state}</Text>
-                    </View>
-                  ) : (
-                    <View style={styles.metaPill}>
-                      <AppIcon name="location-outline" size={11} color="#2563EB" />
-                      <Text style={styles.metaPillText} numberOfLines={1}>{form.state}</Text>
-                    </View>
-                  )}
+                  <View style={styles.metaPill}>
+                    <AppIcon name="location-outline" size={11} color="#2563EB" />
+                    <Text style={styles.metaPillText} numberOfLines={1}>{savedLocationLabel}</Text>
+                  </View>
                 </View>
               </View>
             </View>
@@ -885,8 +881,8 @@ export function ProfilePage({
                       setShowLogoViewer(false);
                     }}
                   >
-                    <AppIcon name="camera" size={16} color="#FFFFFF" />
-                    <Text style={styles.viewerChangeBtnText}>
+                    <AppIcon name="camera" size={15} color="#FFFFFF" />
+                    <Text style={styles.viewerChangeBtnText} numberOfLines={1}>
                       {lang === 'hi' ? 'लोगो बदलें' : 'Change Logo'}
                     </Text>
                   </Pressable>
@@ -895,35 +891,28 @@ export function ProfilePage({
                     style={({ pressed }) => [styles.viewerDeleteBtn, pressed && { opacity: 0.8 }]}
                     onPress={() => setConfirmingDeleteLogo(true)}
                   >
-                    <AppIcon name="trash-outline" size={16} color="#DC2626" />
-                    <Text style={styles.viewerDeleteBtnText}>
+                    <AppIcon name="trash-outline" size={15} color="#DC2626" />
+                    <Text style={styles.viewerDeleteBtnText} numberOfLines={1}>
                       {lang === 'hi' ? 'लोगो हटाएं' : 'Remove Logo'}
                     </Text>
                   </Pressable>
                 </View>
               ) : (
-                /* Inline Delete Warning Confirmation */
-                <View style={styles.inlineConfirmBox}>
+                /* In-place Single-Row Delete Confirmation (replaces button row without expanding modal) */
+                <View style={styles.inlineConfirmBar}>
                   <View style={styles.inlineConfirmHeader}>
-                    <View style={styles.inlineAlertIconWrap}>
-                      <AppIcon name="alert-circle" size={18} color="#DC2626" />
-                    </View>
-                    <Text style={styles.inlineConfirmTitle}>
-                      {lang === 'hi' ? 'क्या वाकई लोगो हटाना चाहते हैं?' : 'Remove this company logo?'}
+                    <AppIcon name="alert-circle" size={16} color="#DC2626" />
+                    <Text style={styles.inlineConfirmTitle} numberOfLines={1}>
+                      {lang === 'hi' ? 'लोगो हटाएं?' : 'Remove logo?'}
                     </Text>
                   </View>
-                  <Text style={styles.inlineConfirmSub}>
-                    {lang === 'hi'
-                      ? 'हटाने के बाद यह आपके बिल, सैलरी स्लिप और स्टेटमेंट से भी हट जाएगा।'
-                      : 'This will permanently remove the logo from all future bills and statements.'}
-                  </Text>
                   <View style={styles.inlineConfirmActionRow}>
                     <Pressable
                       style={({ pressed }) => [styles.inlineCancelBtn, pressed && { opacity: 0.75 }]}
                       onPress={() => setConfirmingDeleteLogo(false)}
                     >
                       <Text style={styles.inlineCancelBtnText}>
-                        {lang === 'hi' ? 'नहीं, रहने दें' : 'Cancel'}
+                        {lang === 'hi' ? 'नहीं' : 'Cancel'}
                       </Text>
                     </Pressable>
                     <Pressable
@@ -933,14 +922,14 @@ export function ProfilePage({
                         setConfirmingDeleteLogo(false);
                         setShowLogoViewer(false);
                         showToast(
-                          lang === 'hi' ? 'लोगो हटा दिया गया है' : 'Logo removed successfully',
+                          lang === 'hi' ? 'लोगो हटाया गया' : 'Logo removed',
                           's'
                         );
                       }}
                     >
-                      <AppIcon name="trash-outline" size={14} color="#FFFFFF" />
+                      <AppIcon name="trash-outline" size={13} color="#FFFFFF" />
                       <Text style={styles.inlineDeleteBtnText}>
-                        {lang === 'hi' ? 'हाँ, हटाएं' : 'Yes, Remove'}
+                        {lang === 'hi' ? 'हटाएं' : 'Remove'}
                       </Text>
                     </Pressable>
                   </View>
@@ -976,35 +965,6 @@ const styles = StyleSheet.create({
   },
   desktopContainer: {
     paddingTop: 24,
-  },
-
-  /* Notification Banner */
-  notificationBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: '#ECFDF5',
-    borderWidth: 1,
-    borderColor: '#A7F3D0',
-    borderRadius: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 11,
-    shadowColor: '#10B981',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 6,
-    elevation: 2,
-    marginBottom: 8,
-  },
-  notificationText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#065F46',
-    textAlign: 'center',
-  },
-  notificationTextError: {
-    color: '#991B1B',
   },
 
   /* ========================================================= */
@@ -1512,28 +1472,32 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   viewerChangeBtn: {
-    flex: 1.2,
+    flex: 1,
+    height: 40,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 7,
+    gap: 6,
     backgroundColor: '#1E40AF',
-    paddingVertical: 12,
-    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#1E40AF',
+    paddingHorizontal: 10,
+    borderRadius: 10,
     shadowColor: '#1E40AF',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
+    shadowOpacity: 0.16,
     shadowRadius: 4,
     elevation: 2,
     cursor: 'pointer' as any,
   },
   viewerChangeBtnText: {
-    fontSize: 13.5,
-    fontWeight: '800',
+    fontSize: 13,
+    fontWeight: '700',
     color: '#FFFFFF',
   },
   viewerDeleteBtn: {
     flex: 1,
+    height: 40,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1541,58 +1505,53 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEF2F2',
     borderWidth: 1,
     borderColor: '#FECACA',
-    paddingVertical: 12,
-    borderRadius: 12,
+    paddingHorizontal: 10,
+    borderRadius: 10,
     cursor: 'pointer' as any,
   },
   viewerDeleteBtnText: {
-    fontSize: 13.5,
+    fontSize: 13,
     fontWeight: '700',
     color: '#DC2626',
   },
 
-  /* Inline Delete Warning */
-  inlineConfirmBox: {
+  /* In-place Single-Row Delete Confirmation */
+  inlineConfirmBar: {
     width: '100%',
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     backgroundColor: '#FEF2F2',
     borderWidth: 1,
     borderColor: '#FECACA',
-    borderRadius: 14,
-    padding: 14,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     gap: 8,
   },
   inlineConfirmHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-  },
-  inlineAlertIconWrap: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: '#FEE2E2',
-    alignItems: 'center',
-    justifyContent: 'center',
+    gap: 6,
+    flex: 1,
+    minWidth: 0,
   },
   inlineConfirmTitle: {
-    fontSize: 13.5,
-    fontWeight: '800',
+    fontSize: 12.5,
+    fontWeight: '700',
     color: '#991B1B',
-    flex: 1,
-  },
-  inlineConfirmSub: {
-    fontSize: 11.5,
-    color: '#B91C1C',
-    lineHeight: 16,
+    flexShrink: 1,
   },
   inlineConfirmActionRow: {
     flexDirection: 'row',
-    gap: 8,
-    marginTop: 4,
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
   },
   inlineCancelBtn: {
-    flex: 1,
-    paddingVertical: 9,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     borderRadius: 8,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
@@ -1602,28 +1561,23 @@ const styles = StyleSheet.create({
     cursor: 'pointer' as any,
   },
   inlineCancelBtnText: {
-    fontSize: 12.5,
+    fontSize: 12,
     fontWeight: '700',
     color: '#475569',
   },
   inlineDeleteBtn: {
-    flex: 1,
     flexDirection: 'row',
-    gap: 5,
-    paddingVertical: 9,
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     borderRadius: 8,
     backgroundColor: '#DC2626',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#DC2626',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.2,
-    shadowRadius: 2,
-    elevation: 2,
     cursor: 'pointer' as any,
   },
   inlineDeleteBtnText: {
-    fontSize: 12.5,
+    fontSize: 12,
     fontWeight: '700',
     color: '#FFFFFF',
   },

@@ -79,6 +79,93 @@ export class EntryService {
     });
   }
 
+  static async getById(orgId, id) {
+    return await prisma.entry.findFirst({ where: { orgId, id } });
+  }
+
+  static async update(orgId, id, data, existingEntry = null) {
+    const existing = existingEntry || (await prisma.entry.findFirst({ where: { orgId, id } }));
+    if (!existing) throw new Error('Entry not found');
+    if (existing.voidedAt) throw new Error('Cannot edit a voided entry');
+
+    const nextAmount =
+      data.amount !== undefined ? Math.round(Number(data.amount)) : Number(existing.amount);
+    if (!Number.isFinite(nextAmount) || nextAmount <= 0) {
+      throw new Error('Enter a valid amount greater than 0');
+    }
+
+    const nextDate = data.date ? new Date(data.date) : existing.date;
+    if (Number.isNaN(nextDate.getTime())) {
+      throw new Error('Enter a valid date');
+    }
+
+    const nextDescription =
+      data.description !== undefined ? String(data.description).trim() : existing.description;
+    if (!nextDescription) {
+      throw new Error('Description cannot be empty');
+    }
+
+    const requestedSiteId = data.siteId || data.site_id;
+    const nextSiteId = requestedSiteId || existing.siteId;
+
+    if (nextSiteId !== existing.siteId) {
+      if (existing.kind === 'SUPPLIER_PAYMENT') {
+        throw new Error('Cannot change site on a linked bill payment');
+      }
+      const site = await prisma.site.findFirst({ where: { orgId, id: nextSiteId } });
+      if (!site) throw new Error('Site not found');
+    }
+
+    if (existing.kind === 'SUPPLIER_PAYMENT' && existing.linkedEntryId) {
+      const [bill, otherPaidAgg] = await Promise.all([
+        prisma.entry.findFirst({ where: { orgId, id: existing.linkedEntryId } }),
+        prisma.entry.aggregate({
+          where: {
+            orgId,
+            linkedEntryId: existing.linkedEntryId,
+            voidedAt: null,
+            id: { not: id },
+          },
+          _sum: { amount: true },
+        }),
+      ]);
+      if (!bill || bill.voidedAt) {
+        throw new Error('Linked bill not found or is voided');
+      }
+      const otherPaid = Number(otherPaidAgg?._sum?.amount || 0);
+      if (otherPaid + nextAmount > Number(bill.amount)) {
+        throw new Error('Payment exceeds bill balance');
+      }
+    }
+
+    if (['MATERIAL', 'EXPENSE'].includes(existing.kind)) {
+      const paidAgg = await prisma.entry.aggregate({
+        where: { orgId, linkedEntryId: id, voidedAt: null },
+        _sum: { amount: true },
+      });
+      const alreadyPaid = Number(paidAgg?._sum?.amount || 0);
+      if (nextAmount < alreadyPaid) {
+        throw new Error('Bill amount cannot be less than already paid amount');
+      }
+      if (alreadyPaid > 0 && nextSiteId !== existing.siteId) {
+        throw new Error('Cannot change site for a bill with linked supplier payments');
+      }
+    }
+
+    return await prisma.entry.update({
+      where: { id },
+      data: {
+        siteId: nextSiteId,
+        amount: nextAmount,
+        date: nextDate,
+        description: nextDescription,
+        party: data.party !== undefined ? String(data.party).trim() : existing.party,
+        mode: data.mode !== undefined ? String(data.mode).trim() || existing.mode : existing.mode,
+        reference: data.reference !== undefined ? String(data.reference).trim() : existing.reference,
+      },
+    });
+  }
+
   static async void(orgId, id, reason) {
     const [entry, linkedPayment] = await Promise.all([
       prisma.entry.findFirst({ where: { orgId, id } }),

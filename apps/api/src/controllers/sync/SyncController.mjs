@@ -11,6 +11,7 @@ const commandSchema = z.object({
     'attendance.save',
     'attendance.bulkSave',
     'entry.create',
+    'entry.update',
     'entry.void',
     'profile.update',
     'bank.create',

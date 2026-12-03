@@ -183,10 +183,10 @@ export function CalendarPickerModal({
     if (disabled) {
       const msg =
         minDate && iso < minDate
-          ? minDateMessage || 'रिमाइंडर Due Date आज या पिछली तारीख से पहले की नहीं हो सकती!'
+          ? minDateMessage || 'Selected date cannot be earlier than the minimum allowed date.'
           : maxDate && iso > maxDate
-            ? maxDateMessage || 'यह तारीख नहीं चुन सकते'
-            : 'अमान्य तारीख';
+            ? maxDateMessage || 'Selected date cannot be later than the maximum allowed date.'
+            : 'Invalid date.';
       setErrorMessage(msg);
       alertAnim.setValue(0);
       Animated.timing(alertAnim, {

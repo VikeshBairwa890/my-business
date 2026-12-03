@@ -464,7 +464,7 @@ export function DashboardPage({
                   ]}
                   accessibilityLabel="Notifications"
                 >
-                  <AppIcon name="notifications-outline" size={20} color="#0F172A" />
+                  <AppIcon name="notifications-outline" size={22} color="#0F172A" />
                   {activeCount > 0 ? (
                     <View style={styles.bellCountBadge}>
                       <Text style={styles.bellCountText}>
@@ -496,7 +496,7 @@ export function DashboardPage({
         }
       >
         <View style={styles.bodyContainer}>
-          {/* Sites & Active Workers Executive Fintech KPI Cards (View Only) */}
+          {/* Sites & Active Workers Simple Clean Cards (View Only) */}
           <View style={[styles.summaryCardsRow, isDesktop && styles.desktopCard]}>
             {[
               {
@@ -504,63 +504,25 @@ export function DashboardPage({
                 label: 'Total Sites',
                 value: stats.totalSites,
                 icon: 'business-outline',
-                accent: '#2563EB',
-                cardBg: '#F8FAFF',
-                cardBorder: '#DBEAFE',
-                iconBg: '#EFF6FF',
-                valueColor: '#1E3A8A',
-                glowBg: 'rgba(37, 99, 235, 0.07)',
               },
               {
                 key: 'workers',
                 label: 'Active Workers',
                 value: stats.totalWorkers,
                 icon: 'people-outline',
-                accent: '#16A34A',
-                cardBg: '#F7FEF9',
-                cardBorder: '#DCFCE7',
-                iconBg: '#ECFDF5',
-                valueColor: '#14532D',
-                glowBg: 'rgba(22, 163, 74, 0.07)',
               },
             ].map((card) => (
-              <View
-                key={card.key}
-                style={[
-                  styles.whiteCard,
-                  styles.statCardItem,
-                  {
-                    backgroundColor: card.cardBg,
-                    borderColor: card.cardBorder,
-                    borderTopColor: card.accent,
-                  },
-                ]}
-              >
-                <View
-                  style={[styles.statCardGlow, { backgroundColor: card.glowBg }]}
-                  pointerEvents="none"
-                />
-                <View style={styles.statCardWatermark} pointerEvents="none">
-                  <AppIcon name={card.icon} size={46} color={card.accent} />
-                </View>
-
+              <View key={card.key} style={[styles.whiteCard, styles.statCardItem]}>
                 <View style={styles.statCardHeaderRow}>
                   <Text style={styles.statCardLabel} numberOfLines={1}>
                     {card.label}
                   </Text>
-                  <View
-                    style={[
-                      styles.statCardIconChip,
-                      { backgroundColor: card.iconBg, borderColor: card.cardBorder },
-                    ]}
-                  >
-                    <AppIcon name={card.icon} size={15} color={card.accent} />
+                  <View style={styles.statCardIconChip}>
+                    <AppIcon name={card.icon} size={14} color="#64748B" />
                   </View>
                 </View>
 
-                <Text style={[styles.statCardValue, { color: card.valueColor }]}>
-                  {card.value}
-                </Text>
+                <Text style={styles.statCardValue}>{card.value}</Text>
               </View>
             ))}
           </View>
@@ -1013,20 +975,12 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
   },
   bellBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: '#F8FAFC',
+    width: 38,
+    height: 38,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
     position: 'relative',
     ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
-    ...Platform.select({
-      web: { boxShadow: '0 1px 4px rgba(0, 0, 0, 0.04)' },
-      default: { elevation: 1 },
-    }),
   },
   bellBadgeDot: {
     width: 8,
@@ -1034,8 +988,8 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     backgroundColor: '#F59E0B',
     position: 'absolute',
-    top: 10,
-    right: 11,
+    top: 8,
+    right: 9,
     borderWidth: 1.5,
     borderColor: '#FFFFFF',
   },
@@ -1046,8 +1000,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     backgroundColor: '#DC2626',
     position: 'absolute',
-    top: 4,
-    right: 4,
+    top: 2,
+    right: 2,
     borderWidth: 1.5,
     borderColor: '#FFFFFF',
     alignItems: 'center',
@@ -1105,25 +1059,8 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 15,
     borderRadius: 18,
-    borderTopWidth: 3.5,
     justifyContent: 'space-between',
-    position: 'relative',
-    overflow: 'hidden',
-    gap: 8,
-  },
-  statCardGlow: {
-    position: 'absolute',
-    right: -18,
-    bottom: -22,
-    width: 78,
-    height: 78,
-    borderRadius: 39,
-  },
-  statCardWatermark: {
-    position: 'absolute',
-    right: 4,
-    bottom: -6,
-    opacity: 0.08,
+    gap: 6,
   },
   statCardHeaderRow: {
     flexDirection: 'row',
@@ -1132,27 +1069,28 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   statCardIconChip: {
-    width: 30,
-    height: 30,
-    borderRadius: 10,
+    width: 28,
+    height: 28,
+    borderRadius: 9,
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
+    borderColor: '#E2E8F0',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
   statCardLabel: {
     flex: 1,
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: 12.5,
+    fontWeight: '600',
     color: '#475569',
-    textTransform: 'uppercase',
-    letterSpacing: 0.45,
+    letterSpacing: 0.1,
   },
   statCardValue: {
-    fontSize: 28,
-    fontWeight: '900',
+    fontSize: 26,
+    fontWeight: '800',
     color: '#0F172A',
-    letterSpacing: -0.7,
+    letterSpacing: -0.5,
   },
   monthCard: {
     padding: 16,
