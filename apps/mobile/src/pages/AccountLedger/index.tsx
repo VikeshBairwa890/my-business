@@ -923,10 +923,12 @@ export function AccountLedgerPage({
                     </View>
                   </View>
 
-                  {selectedWorkerData.hasFromFilter ? (
+                  {selectedWorkerData.hasFromFilter && selectedWorkerData.openingBalance !== 0 ? (
                     <View style={styles.openingRow}>
                       <Text style={styles.openingLabel}>
-                        Opening Balance (before {formatDateLabel(customFrom)}):
+                        {selectedWorkerData.openingBalance > 0
+                          ? 'Previous Due'
+                          : 'Previous Advance'}
                       </Text>
                       <Text
                         style={[
@@ -935,18 +937,11 @@ export function AccountLedgerPage({
                             color:
                               selectedWorkerData.openingBalance > 0
                                 ? '#B45309'
-                                : selectedWorkerData.openingBalance < 0
-                                  ? '#1D4ED8'
-                                  : '#15803D',
+                                : '#1D4ED8',
                           },
                         ]}
                       >
-                        {money(Math.abs(selectedWorkerData.openingBalance))}{' '}
-                        {selectedWorkerData.openingBalance > 0
-                          ? 'Due'
-                          : selectedWorkerData.openingBalance < 0
-                            ? 'Advance'
-                            : 'Settled'}
+                        {money(Math.abs(selectedWorkerData.openingBalance))}
                       </Text>
                     </View>
                   ) : null}

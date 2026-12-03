@@ -366,30 +366,19 @@ export function CalendarPickerModal({
           </View>
 
           {/* Footer Actions */}
-          <View style={styles.footerRow}>
-            {allowClear && (
+          {allowClear ? (
+            <View style={styles.footerRow}>
               <Pressable
                 onPress={handleClear}
                 style={({ pressed }) => [
-                  styles.clearBtn,
+                  styles.cancelBtn,
                   pressed && { opacity: 0.7 },
                 ]}
               >
-                <AppIcon name="trash-outline" size={16} color={Colors.danger} />
-                <Text style={styles.clearBtnText}>Clear Date</Text>
+                <Text style={styles.cancelBtnText}>Clear</Text>
               </Pressable>
-            )}
-
-            <Pressable
-              onPress={onClose}
-              style={({ pressed }) => [
-                styles.cancelBtn,
-                pressed && { opacity: 0.7 },
-              ]}
-            >
-              <Text style={styles.cancelBtnText}>Cancel</Text>
-            </Pressable>
-          </View>
+            </View>
+          ) : null}
         </View>
       </View>
     </Modal>
@@ -625,7 +614,7 @@ const styles = StyleSheet.create({
   footerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-end',
     marginTop: 14,
     paddingTop: 10,
     borderTopWidth: 1,
