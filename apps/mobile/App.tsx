@@ -110,7 +110,7 @@ function MainApp() {
       if (path === '/sites') {
         return { tab: 'sites', selectedSiteId: null, selectedWorkerId: null, isNewSite: false, activeEntryKind: null };
       }
-      if (path === '/attendance') {
+      if (path === '/attendance' || path.startsWith('/attendance/')) {
         return { tab: 'attendance', selectedSiteId: null, selectedWorkerId: null, isNewSite: false, activeEntryKind: null };
       }
       if (path.startsWith('/team/') && path.length > 6) {
@@ -125,8 +125,8 @@ function MainApp() {
       if (path === '/ledger' || path === '/hisab') {
         return { tab: 'ledger', selectedSiteId: null, selectedWorkerId: null, isNewSite: false, activeEntryKind: null };
       }
-      if (path === '/account-ledger') {
-        return { tab: 'account-ledger', selectedSiteId: null, selectedWorkerId: null, isNewSite: false, activeEntryKind: null };
+      if (path === '/report') {
+        return { tab: 'report', selectedSiteId: null, selectedWorkerId: null, isNewSite: false, activeEntryKind: null };
       }
       if (path === '/reports') {
         return { tab: 'reports', selectedSiteId: null, selectedWorkerId: null, isNewSite: false, activeEntryKind: null };
@@ -166,6 +166,26 @@ function MainApp() {
   const [isNewSite, setIsNewSite] = useState<boolean>(initialRoute.isNewSite);
   const [activeEntryKind, setActiveEntryKind] = useState<string | null>(initialRoute.activeEntryKind);
   const [activeEntryParams, setActiveEntryParams] = useState<{ siteId?: string; workerId?: string; bill?: Row } | null>(null);
+  const [attendanceSubpage, setAttendanceSubpage] = useState<'MENU' | 'DAILY' | 'MONTHLY' | 'BULK'>(() => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const p = window.location.pathname;
+      if (p === '/attendance/monthly') return 'MONTHLY';
+      if (p === '/attendance/daily') return 'DAILY';
+      if (p === '/attendance/bulk') return 'BULK';
+    }
+    return 'MENU';
+  });
+  const [monthlyWorkerId, setMonthlyWorkerId] = useState<string>('');
+  const [monthlyMonthYear, setMonthlyMonthYear] = useState<{ year: number; month: number }>(() => {
+    const n = new Date();
+    return { year: n.getFullYear(), month: n.getMonth() + 1 };
+  });
+
+  useEffect(() => {
+    if (tab !== 'attendance') {
+      setAttendanceSubpage('MENU');
+    }
+  }, [tab]);
 
   const [form, setForm] = useState<FormSpec | null>(null);
   const [editingEntry, setEditingEntry] = useState<Row | null>(null);
@@ -1194,8 +1214,8 @@ function MainApp() {
           setSelectedWorkerId(null);
           setSelectedKhataPartyId(path.replace('/khata/', ''));
           setActiveEntryKind(null);
-        } else if (path === '/account-ledger') {
-          setTab('account-ledger');
+        } else if (path === '/report') {
+          setTab('report');
           setIsNewSite(false);
           setSelectedSiteId(null);
           setSelectedWorkerId(null);
@@ -1983,6 +2003,12 @@ function MainApp() {
               {tab === 'attendance' && (
                 <AttendancePage
                   data={data}
+                  defaultView={attendanceSubpage}
+                  onViewChange={setAttendanceSubpage}
+                  monthlyWorkerId={monthlyWorkerId}
+                  onMonthlyWorkerChange={setMonthlyWorkerId}
+                  monthlyMonthYear={monthlyMonthYear}
+                  onMonthlyMonthYearChange={setMonthlyMonthYear}
                   onBack={fromNotifications ? handleBackFromNotifications : () => navigate('home', '/', null, false, null, null)}
                   onOpenAttendanceModal={openAttendanceModal}
                   onOpenProfile={() => handleNavigate('profile')}
@@ -2039,7 +2065,7 @@ function MainApp() {
                 />
               )}
 
-              {tab === 'account-ledger' && (
+              {tab === 'report' && (
                 <AccountLedgerPage
                   data={data}
                   onEditEntry={(entry) => setEditingEntry(entry)}
@@ -2224,7 +2250,7 @@ function MainApp() {
                   style={styles.fabActionBtn}
                   onPress={() => {
                     setShowFabModal(false);
-                    navigate('account-ledger', '/account-ledger', null, false, null, null);
+                    navigate('report', '/report', null, false, null, null);
                   }}
                 >
                   <View style={[styles.fabActionIconBox, { backgroundColor: '#EEF2FF' }]}>

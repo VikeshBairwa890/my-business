@@ -11,6 +11,7 @@ import {
   SafeAreaView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { WorkerDefaultAvatar } from '../../components/icons/WorkerDefaultAvatar';
 import { Picker } from '@react-native-picker/picker';
 import { Snapshot, Row } from '../../types';
 import { today } from '../../forms';
@@ -141,7 +142,7 @@ export function BulkAttendancePage({
       ) {
         const siteObj = data.sites.find((s) => s.id === a.site_id);
         map[a.worker_id] = {
-          siteName: siteObj?.name || 'दूसरी साइट',
+          siteName: siteObj?.name || 'Other Site',
           units: Number(a.units || 0),
           siteId: a.site_id,
         };
@@ -664,29 +665,26 @@ export function BulkAttendancePage({
                   </Pressable>
 
                   {/* Worker Avatar */}
-                  <View style={styles.workerAvatarCircle}>
-                    {worker.photo ? (
-                      <Image
-                        source={{ uri: worker.photo }}
-                        style={styles.workerAvatarImg}
-                      />
-                    ) : (
-                      <View
-                        style={[
-                          styles.avatarMasonStack,
-                          {
-                            backgroundColor: '#EFF6FF',
-                            width: '100%',
-                            height: '100%',
-                          },
-                        ]}
-                      >
-                        <Ionicons name="person" size={22} color="#2563EB" />
-                        <View style={styles.helmetBadgeSmall}>
-                          <Ionicons name="construct" size={10} color="#78350F" />
-                        </View>
-                      </View>
-                    )}
+                  <View style={styles.workerAvatarOuter}>
+                    <View style={styles.workerAvatarCircle}>
+                      {worker.photo ? (
+                        <Image
+                          source={{ uri: worker.photo }}
+                          style={styles.workerAvatarImg}
+                          resizeMode="cover"
+                        />
+                      ) : (
+                        <WorkerDefaultAvatar size={44} />
+                      )}
+                    </View>
+                    <View
+                      style={[
+                        styles.workerStatusDot,
+                        worker.active !== false
+                          ? styles.workerStatusDotActive
+                          : styles.workerStatusDotInactive,
+                      ]}
+                    />
                   </View>
 
                   {/* Worker Info */}
@@ -981,15 +979,36 @@ const styles = StyleSheet.create({
   rowCheckboxArea: {
     paddingRight: 6,
   },
+  workerAvatarOuter: {
+    position: 'relative',
+    width: 44,
+    height: 44,
+    marginLeft: 6,
+    marginRight: 10,
+  },
   workerAvatarCircle: {
     width: 44,
     height: 44,
     borderRadius: 22,
-    marginLeft: 6,
-    marginRight: 10,
     justifyContent: 'center',
     alignItems: 'center',
     overflow: 'hidden',
+  },
+  workerStatusDot: {
+    position: 'absolute',
+    bottom: -1,
+    right: -1,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+  },
+  workerStatusDotActive: {
+    backgroundColor: '#10B981',
+  },
+  workerStatusDotInactive: {
+    backgroundColor: '#94A3B8',
   },
   workerAvatarImg: {
     width: 44,

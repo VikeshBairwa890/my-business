@@ -441,7 +441,9 @@ export function ProfilePage({
                   accessibilityLabel={form.logo ? 'View company logo' : 'Upload company logo'}
                 >
                   {form.logo ? (
-                    <Image source={{ uri: form.logo }} style={styles.avatarLogoImg} />
+                    <View style={styles.avatarLogoFrame}>
+                      <Image source={{ uri: form.logo }} style={styles.avatarLogoImg} resizeMode="contain" />
+                    </View>
                   ) : (
                     <View style={styles.avatarCircle}>
                       {firmInitials ? (
@@ -1016,13 +1018,20 @@ const styles = StyleSheet.create({
     color: '#1D4ED8',
     letterSpacing: 0.5,
   },
-  avatarLogoImg: {
+  avatarLogoFrame: {
     width: 56,
     height: 56,
     borderRadius: 28,
     borderWidth: 2,
     borderColor: '#BFDBFE',
     backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarLogoImg: {
+    width: 36,
+    height: 36,
+    borderRadius: 6,
   },
   avatarCameraBadge: {
     position: 'absolute',

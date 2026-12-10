@@ -20,6 +20,7 @@ import { printWorkerMonthlySlipPdf } from '../../report';
 import { getPublicReportBaseUrl } from '../../api';
 import { today } from '../../forms';
 import { showToast } from '../../context/ToastContext';
+import { money } from '../../../../../shared/finance';
 
 export interface MonthlyAttendancePageProps {
   data: Snapshot;
@@ -28,6 +29,10 @@ export interface MonthlyAttendancePageProps {
   onBack?: () => void;
   refreshing: boolean;
   onRefresh: () => void;
+  selectedWorkerId?: string;
+  onSelectWorkerId?: (id: string) => void;
+  monthYear?: { year: number; month: number };
+  onMonthYearChange?: (val: { year: number; month: number }) => void;
 }
 
 export function MonthlyAttendancePage({
@@ -37,16 +42,41 @@ export function MonthlyAttendancePage({
   onBack,
   refreshing,
   onRefresh,
+  selectedWorkerId: controlledWorkerId,
+  onSelectWorkerId,
+  monthYear: controlledMonthYear,
+  onMonthYearChange,
 }: MonthlyAttendancePageProps) {
   const { t, lang } = useLanguage();
 
   // Month Register State
   const now = new Date();
-  const [monthYear, setMonthYear] = useState<{ year: number; month: number }>({
+  const [internalMonthYear, setInternalMonthYear] = useState<{ year: number; month: number }>({
     year: now.getFullYear(),
     month: now.getMonth() + 1,
   });
-  const [selectedWorkerId, setSelectedWorkerId] = useState<string>('');
+  const [internalWorkerId, setInternalWorkerId] = useState<string>('');
+  const monthYear = controlledMonthYear ?? internalMonthYear;
+  const setMonthYear = (
+    updater:
+      | { year: number; month: number }
+      | ((prev: { year: number; month: number }) => { year: number; month: number })
+  ) => {
+    const next = typeof updater === 'function' ? updater(monthYear) : updater;
+    if (onMonthYearChange) {
+      onMonthYearChange(next);
+    } else {
+      setInternalMonthYear(next);
+    }
+  };
+  const selectedWorkerId = controlledWorkerId !== undefined ? controlledWorkerId : internalWorkerId;
+  const setSelectedWorkerId = (id: string) => {
+    if (onSelectWorkerId) {
+      onSelectWorkerId(id);
+    } else {
+      setInternalWorkerId(id);
+    }
+  };
   const [isMonthCalendarOpen, setIsMonthCalendarOpen] = useState(false);
   const [exportingReport, setExportingReport] = useState(false);
 
@@ -213,27 +243,27 @@ export function MonthlyAttendancePage({
         ? `🏗️ *${orgName}* - मासिक हाजिरी पर्ची\n\n` +
         `👤 *मजदूर:* ${worker.name} (${worker.skill || 'मजदूर'})\n` +
         `📅 *महीना:* ${monthDisplay}\n` +
-        `💰 *दैनिक दर:* ₹${worker.daily_rate || 0}/दिन\n\n` +
+        `💰 *दैनिक दर:* ${money(worker.daily_rate)}/दिन\n\n` +
         `📊 *उपस्थिति विवरण:*\n` +
         `🟢 उपस्थित: ${present} दिन\n` +
         (half > 0 ? `🟡 आधा दिन: ${half} दिन\n` : '') +
         (absent > 0 ? `🔴 छुट्टी / अनुपस्थित: ${absent} दिन\n` : '') +
         (Number(otHours) > 0 ? `⏰ ओवरटाइम: +${otHours} घंटे\n` : '') +
         `📌 कुल कार्य दिन: ${totalUnits} दिन\n\n` +
-        `💵 *कुल अर्जित वेतन:* ₹${Number(earned).toLocaleString('en-IN')}\n\n` +
+        `💵 *कुल अर्जित वेतन:* ${money(earned)}\n\n` +
         `📄 *पूरी रिपोर्ट देखें / डाउनलोड करें (PDF):*\n🔗 ${reportUrl}\n\n` +
         `_ठेकाबुक डिजिटल लेजर द्वारा निर्मित_`
         : `🏗️ *${orgName}* - Monthly Attendance Slip\n\n` +
         `👤 *Worker:* ${worker.name} (${worker.skill || 'Labour'})\n` +
         `📅 *Month:* ${monthDisplay}\n` +
-        `💰 *Daily Rate:* ₹${worker.daily_rate || 0}/day\n\n` +
+        `💰 *Daily Rate:* ${money(worker.daily_rate)}/day\n\n` +
         `📊 *Attendance Summary:*\n` +
         `🟢 Present: ${present} Days\n` +
         (half > 0 ? `🟡 Half Day: ${half} Days\n` : '') +
         (absent > 0 ? `🔴 Absent/Leave: ${absent} Days\n` : '') +
         (Number(otHours) > 0 ? `⏰ Overtime: +${otHours} Hours\n` : '') +
         `📌 Total Work Units: ${totalUnits} Units\n\n` +
-        `💵 *Gross Month Wage Earned:* ₹${Number(earned).toLocaleString('en-IN')}\n\n` +
+        `💵 *Gross Month Wage Earned:* ${money(earned)}\n\n` +
         `📄 *View & Download Full PDF Report:*\n🔗 ${reportUrl}\n\n` +
         `_Generated via ThekaBook Digital Contractor Ledger_`;
 
@@ -379,6 +409,22 @@ export function MonthlyAttendancePage({
                     >
                       <AppIcon name="logo-whatsapp" size={16} color="#15803D" />
                     </Pressable>
+                  </View>
+                </View>
+
+                {/* Worker Monthly Summary Bar */}
+                <View style={styles.monthSummaryRow}>
+                  <View style={[styles.monthSummaryChip, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' }]}>
+                    <Text style={styles.monthSummaryLabel}>Present</Text>
+                    <Text style={[styles.monthSummaryVal, { color: '#047857' }]}>{workerMonthStats.present}</Text>
+                  </View>
+                  <View style={[styles.monthSummaryChip, { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' }]}>
+                    <Text style={styles.monthSummaryLabel}>Half Day</Text>
+                    <Text style={[styles.monthSummaryVal, { color: '#B45309' }]}>{workerMonthStats.half}</Text>
+                  </View>
+                  <View style={[styles.monthSummaryChip, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}>
+                    <Text style={styles.monthSummaryLabel}>Absent</Text>
+                    <Text style={[styles.monthSummaryVal, { color: '#DC2626' }]}>{workerMonthStats.absent}</Text>
                   </View>
                 </View>
 
@@ -717,6 +763,33 @@ const styles = StyleSheet.create({
     borderColor: '#BBF7D0',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+
+  /* Monthly Summary Strip */
+  monthSummaryRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: 6,
+    marginBottom: 10,
+  },
+  monthSummaryChip: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  monthSummaryLabel: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#64748B',
+    marginBottom: 1,
+  },
+  monthSummaryVal: {
+    fontSize: 13,
+    fontWeight: '800',
   },
 
   /* 7-Column Calendar */

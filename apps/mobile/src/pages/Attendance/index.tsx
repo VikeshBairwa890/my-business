@@ -36,6 +36,11 @@ export interface AttendancePageProps {
   onOpenProfile?: () => void;
   onBack?: () => void;
   defaultView?: 'MENU' | 'DAILY' | 'MONTHLY' | 'BULK';
+  onViewChange?: (view: 'MENU' | 'DAILY' | 'MONTHLY' | 'BULK') => void;
+  monthlyWorkerId?: string;
+  onMonthlyWorkerChange?: (id: string) => void;
+  monthlyMonthYear?: { year: number; month: number };
+  onMonthlyMonthYearChange?: (val: { year: number; month: number }) => void;
   refreshing: boolean;
   onRefresh: () => void;
   onBulkAttendanceSaved?: (records: Row[]) => void;
@@ -47,6 +52,11 @@ export function AttendancePage({
   onOpenProfile,
   onBack,
   defaultView = 'MENU',
+  onViewChange,
+  monthlyWorkerId,
+  onMonthlyWorkerChange,
+  monthlyMonthYear,
+  onMonthlyMonthYearChange,
   refreshing,
   onRefresh,
   onBulkAttendanceSaved,
@@ -55,6 +65,7 @@ export function AttendancePage({
 
   const handleBackToMenu = () => {
     setSubpage('MENU');
+    onViewChange?.('MENU');
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       if (window.location.pathname.startsWith('/attendance/')) {
         window.history.pushState(null, '', '/attendance');
@@ -64,6 +75,7 @@ export function AttendancePage({
 
   const handleSelectSubpage = (target: 'DAILY' | 'MONTHLY' | 'BULK') => {
     setSubpage(target);
+    onViewChange?.(target);
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       window.history.pushState({ attendanceSubpage: target }, '', `/attendance/${target.toLowerCase()}`);
     }
@@ -78,6 +90,7 @@ export function AttendancePage({
       if (typeof window !== 'undefined') {
         popListener = () => {
           setSubpage('MENU');
+          onViewChange?.('MENU');
         };
         window.addEventListener('popstate', popListener);
       }
@@ -110,6 +123,10 @@ export function AttendancePage({
         onBack={handleBackToMenu}
         refreshing={refreshing}
         onRefresh={onRefresh}
+        selectedWorkerId={monthlyWorkerId}
+        onSelectWorkerId={onMonthlyWorkerChange}
+        monthYear={monthlyMonthYear}
+        onMonthYearChange={onMonthlyMonthYearChange}
       />
     );
   }

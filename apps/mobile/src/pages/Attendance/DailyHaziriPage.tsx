@@ -8,9 +8,11 @@ import {
   RefreshControl,
   TextInput,
   Platform,
+  Image,
 } from 'react-native';
 import { Colors } from '../../theme/colors';
 import { AppIcon } from '../../components/icons/AppIcon';
+import { WorkerDefaultAvatar } from '../../components/icons/WorkerDefaultAvatar';
 import { TopNavBar } from '../../components/common/TopNavBar';
 import { CalendarPickerModal } from '../../components/common/CalendarPickerModal';
 import { VoiceAttendanceModal } from '../../components/attendance/VoiceAttendanceModal';
@@ -445,26 +447,33 @@ export function DailyHaziriPage({
                   >
                     {/* Left: Avatar + Details */}
                     <View style={styles.workerLeftCol}>
-                      <View
-                        style={[
-                          styles.avatarBox,
-                          item.statusType === 'PRESENT' && styles.avatarPresent,
-                          item.statusType === 'HALF' && styles.avatarHalf,
-                          item.statusType === 'ABSENT' && styles.avatarAbsent,
-                          item.statusType === 'UNMARKED' && styles.avatarUnmarked,
-                        ]}
-                      >
-                        <Text
+                      <View style={styles.avatarOuterWrap}>
+                        <View
                           style={[
-                            styles.avatarText,
-                            item.statusType === 'PRESENT' && { color: '#15803D' },
-                            item.statusType === 'HALF' && { color: '#B45309' },
-                            item.statusType === 'ABSENT' && { color: '#B91C1C' },
-                            item.statusType === 'UNMARKED' && { color: '#64748B' },
+                            styles.avatarBox,
+                            worker.photo
+                              ? styles.avatarPhotoWrap
+                              : styles.avatarGreyFallback,
                           ]}
                         >
-                          {workerInitials}
-                        </Text>
+                          {worker.photo ? (
+                            <Image
+                              source={{ uri: worker.photo }}
+                              style={styles.avatarPhoto}
+                              resizeMode="cover"
+                            />
+                          ) : (
+                            <WorkerDefaultAvatar size={36} />
+                          )}
+                        </View>
+                        <View
+                          style={[
+                            styles.workerStatusDot,
+                            worker.active !== false
+                              ? styles.workerStatusDotActive
+                              : styles.workerStatusDotInactive,
+                          ]}
+                        />
                       </View>
 
                       <View style={styles.workerDetails}>
@@ -817,12 +826,47 @@ const styles = StyleSheet.create({
     minWidth: 0,
     marginRight: 8,
   },
+  avatarOuterWrap: {
+    position: 'relative',
+    width: 36,
+    height: 36,
+  },
+  workerStatusDot: {
+    position: 'absolute',
+    bottom: -1,
+    right: -1,
+    width: 11,
+    height: 11,
+    borderRadius: 5.5,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+  },
+  workerStatusDotActive: {
+    backgroundColor: '#10B981',
+  },
+  workerStatusDotInactive: {
+    backgroundColor: '#94A3B8',
+  },
   avatarBox: {
     width: 36,
     height: 36,
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  avatarPhotoWrap: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  avatarGreyFallback: {
+    backgroundColor: '#F3F4F6',
+  },
+  avatarPhoto: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
   },
   avatarPresent: {
     backgroundColor: '#DCFCE7',

@@ -1,7 +1,7 @@
 import { Platform, Share } from 'react-native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
-import { reportText } from '../../../shared/finance';
+import { money, reportText } from '../../../shared/finance';
 import { Snapshot, Row } from './types';
 import { getBusinessProfile, BusinessProfileData } from './storage/profileStorage';
 import {
@@ -204,22 +204,21 @@ export async function printWorkerMonthlySlipPdf(
       if (units === 1) {
         pCount += 1;
         status = 'P';
-        inTime = att.in_time || '08:45 AM';
-        if (otHours > 0) {
-          shiftHours = 8.5 + otHours; // e.g. 8.5h + 1.0h OT = 9.5h
-          outTime = att.out_time || (otHours >= 2 ? '07:15 PM' : otHours >= 1 ? '06:15 PM' : '05:45 PM');
-        } else {
-          shiftHours = 8.5;
-          outTime = att.out_time || '05:15 PM';
+        if (att.in_time || att.out_time) {
+          inTime = att.in_time || '-';
+          outTime = att.out_time || '-';
+          shiftHours = 8.5 + otHours;
+          totalShiftHours += shiftHours;
         }
-        totalShiftHours += shiftHours;
       } else if (units === 0.5) {
         hdCount += 1;
         status = 'HD';
-        inTime = att.in_time || '08:45 AM';
-        outTime = att.out_time || '01:15 PM';
-        shiftHours = 4.5 + otHours;
-        totalShiftHours += shiftHours;
+        if (att.in_time || att.out_time) {
+          inTime = att.in_time || '-';
+          outTime = att.out_time || '-';
+          shiftHours = 4.5 + otHours;
+          totalShiftHours += shiftHours;
+        }
       } else if (units === 0) {
         aCount += 1;
         status = 'A';
@@ -285,7 +284,7 @@ export async function printWorkerMonthlySlipPdf(
         <td class="center">${shiftDisplay}</td>
         <td class="center">${hoursDisplay}</td>
         <td class="center">${r.otHours > 0 ? `<span class="z-ot-pill">+${r.otHours.toFixed(1)}h</span>` : '-'}</td>
-        <td class="right text-bold">${r.dayAmount > 0 ? `₹${r.dayAmount.toLocaleString('en-IN')}` : '-'}</td>
+        <td class="right text-bold">${r.dayAmount > 0 ? money(r.dayAmount) : '-'}</td>
         <td class="text-muted small">${escape(r.notes || '')}</td>
       </tr>
     `;
@@ -308,12 +307,20 @@ export async function printWorkerMonthlySlipPdf(
     }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", Roboto, "Helvetica Neue", Arial, sans-serif;
-      margin: 0;
-      padding: 0;
+      margin: 0 auto;
+      padding: 16px 20px;
+      max-width: 820px;
       color: #1E293B;
       background: #FFFFFF;
       font-size: 9px;
       line-height: 1.4;
+    }
+    @media print {
+      body {
+        margin: 0;
+        padding: 4px 6px;
+        max-width: none;
+      }
     }
 
     /* Zoho Header */
@@ -554,12 +561,12 @@ export async function printWorkerMonthlySlipPdf(
       <div class="zoho-emp-name">${escape(worker.name)}</div>
       <div class="zoho-emp-details">
         ${escape(L.role)}: <b>${escape(worker.skill || 'Worker')}</b> &nbsp;•&nbsp; ${escape(L.phone)}: <b>${escape(worker.phone || 'N/A')}</b><br/>
-        ${escape(L.site)}: <b>${escape(siteFilterName)}</b> &nbsp;•&nbsp; ${escape(L.dailyRate)}: <b>₹${dailyRate.toLocaleString('en-IN')}${escape(L.perDay)}</b>
+        ${escape(L.site)}: <b>${escape(siteFilterName)}</b> &nbsp;•&nbsp; ${escape(L.dailyRate)}: <b>${money(dailyRate)}${escape(L.perDay)}</b>
       </div>
     </div>
     <div class="zoho-pay-summary">
       <div class="zoho-pay-lbl">${escape(L.kpiTotalWage)}</div>
-      <div class="zoho-pay-val">₹${totalWageEarned.toLocaleString('en-IN')}</div>
+      <div class="zoho-pay-val">${money(totalWageEarned)}</div>
     </div>
   </div>
 
@@ -619,7 +626,7 @@ export async function printWorkerMonthlySlipPdf(
         <td class="center">-</td>
         <td class="center text-bold">${totalShiftHours.toFixed(1)}h</td>
         <td class="center text-bold">${totalOtHours > 0 ? `+${totalOtHours.toFixed(1)}h` : '-'}</td>
-        <td class="right text-bold" style="color:#059669; font-size:10px;">₹${totalWageEarned.toLocaleString('en-IN')}</td>
+        <td class="right text-bold" style="color:#059669; font-size:10px;">${money(totalWageEarned)}</td>
         <td></td>
       </tr>
     </tfoot>
@@ -779,14 +786,14 @@ export async function printMusterRollPdf(
           <div class="w-name">${escape(w.name)}</div>
           <div class="w-skill">${escape(w.skill || 'Worker')} • ${escape(w.phone || '')}</div>
         </td>
-        <td class="rate-col">₹${dailyRate.toLocaleString('en-IN')}</td>
+        <td class="rate-col">${money(dailyRate)}</td>
         ${cellsHtml}
         <td class="stat-col p-col">${pCount}</td>
         <td class="stat-col hd-col">${hdCount}</td>
         <td class="stat-col a-col">${aCount}</td>
         <td class="stat-col ot-col">${otHours > 0 ? otHours.toFixed(1) + 'h' : '-'}</td>
         <td class="stat-col units-col">${totalUnits.toFixed(1)}</td>
-        <td class="wage-col">₹${wageEarned.toLocaleString('en-IN')}</td>
+        <td class="wage-col">${money(wageEarned)}</td>
         <td class="sign-col"></td>
       </tr>
     `;
@@ -1123,7 +1130,7 @@ export async function printMusterRollPdf(
     </div>
     <div class="kpi-mini-card" style="border-left: 3px solid #059669; background: #ECFDF5;">
       <span class="kpi-mini-lbl">${escape(L.kpiWage)}</span>
-      <span class="kpi-mini-val" style="color: #047857;">₹${grandTotalWage.toLocaleString('en-IN')}</span>
+      <span class="kpi-mini-val" style="color: #047857;">${money(grandTotalWage)}</span>
     </div>
   </div>
 
@@ -1168,7 +1175,7 @@ export async function printMusterRollPdf(
         <td class="stat-col">${grandTotalA}</td>
         <td class="stat-col">${grandTotalOTHours.toFixed(1)}h</td>
         <td class="stat-col" style="color: #FEF08A !important;">${grandTotalUnits.toFixed(1)}</td>
-        <td class="wage-col" style="color: #4ADE80 !important; font-size: 9.5px;">₹${grandTotalWage.toLocaleString('en-IN')}</td>
+        <td class="wage-col" style="color: #4ADE80 !important; font-size: 9.5px;">${money(grandTotalWage)}</td>
         <td></td>
       </tr>
     </tfoot>

@@ -10,10 +10,12 @@ import {
   KeyboardAvoidingView,
   Platform,
   useWindowDimensions,
+  Image,
 } from 'react-native';
 import { Picker } from '@react-native-picker/picker';
 import { Colors } from '../../theme/colors';
 import { AppIcon } from '../icons/AppIcon';
+import { WorkerDefaultAvatar } from '../icons/WorkerDefaultAvatar';
 import { TopNavBar } from '../common/TopNavBar';
 import { FormSpec, Snapshot } from '../../types';
 import { CalendarPickerModal } from '../common/CalendarPickerModal';
@@ -254,10 +256,35 @@ export function AttendanceModal({
         >
           {/* Worker Info Card */}
           <View style={styles.workerCard}>
-            <View style={styles.workerAvatar}>
-              <Text style={styles.workerAvatarText}>
-                {(selectedWorker?.name || 'W').slice(0, 2).toUpperCase()}
-              </Text>
+            <View style={styles.workerAvatarOuter}>
+              <View
+                style={[
+                  styles.workerAvatar,
+                  selectedWorker?.photo
+                    ? styles.workerAvatarPhotoWrap
+                    : styles.workerAvatarFallbackWrap,
+                ]}
+              >
+                {selectedWorker?.photo ? (
+                  <Image
+                    source={{ uri: selectedWorker.photo }}
+                    style={styles.workerAvatarImg}
+                    resizeMode="cover"
+                  />
+                ) : (
+                  <WorkerDefaultAvatar size={40} />
+                )}
+              </View>
+              {selectedWorker ? (
+                <View
+                  style={[
+                    styles.workerStatusDot,
+                    selectedWorker.active !== false
+                      ? styles.workerStatusDotActive
+                      : styles.workerStatusDotInactive,
+                  ]}
+                />
+              ) : null}
             </View>
 
             <View style={{ flex: 1, minWidth: 0 }}>
@@ -617,15 +644,47 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
+  workerAvatarOuter: {
+    position: 'relative',
+    width: 40,
+    height: 40,
+  },
+  workerStatusDot: {
+    position: 'absolute',
+    bottom: -1,
+    right: -1,
+    width: 11,
+    height: 11,
+    borderRadius: 5.5,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+  },
+  workerStatusDotActive: {
+    backgroundColor: '#10B981',
+  },
+  workerStatusDotInactive: {
+    backgroundColor: '#94A3B8',
+  },
   workerAvatar: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  workerAvatarPhotoWrap: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  workerAvatarFallbackWrap: {
+    backgroundColor: '#F3F4F6',
+  },
+  workerAvatarImg: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
   },
   workerAvatarText: {
     fontSize: 14,

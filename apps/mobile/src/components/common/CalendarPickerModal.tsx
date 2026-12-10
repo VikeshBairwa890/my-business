@@ -345,7 +345,8 @@ export function CalendarPickerModal({
                     styles.dayCell,
                     cell.isToday && styles.dayCellToday,
                     cell.isSelected && styles.dayCellSelected,
-                    pressed && { opacity: 0.7 },
+                    cell.isDisabled && styles.dayCellDisabled,
+                    pressed && !cell.isDisabled && { opacity: 0.7 },
                   ]}
                 >
                   <Text
@@ -353,6 +354,7 @@ export function CalendarPickerModal({
                       styles.dayText,
                       cell.isToday && styles.dayTextToday,
                       cell.isSelected && styles.dayTextSelected,
+                      cell.isDisabled && styles.dayTextDisabled,
                     ]}
                   >
                     {cell.day}

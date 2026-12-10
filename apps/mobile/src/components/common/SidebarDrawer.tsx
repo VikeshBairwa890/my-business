@@ -160,7 +160,9 @@ export function SidebarDrawer({
                 {/* Profile Avatar with Online Dot */}
                 <View style={styles.avatarWrap}>
                   {avatarUri ? (
-                    <Image source={{ uri: avatarUri }} style={styles.avatarImg} />
+                    <View style={styles.avatarImgFrame}>
+                      <Image source={{ uri: avatarUri }} style={styles.avatarImg} resizeMode="contain" />
+                    </View>
                   ) : (
                     <View style={styles.avatarFallback}>
                       <Text style={styles.avatarFallbackText}>{initials}</Text>
@@ -429,12 +431,20 @@ const styles = StyleSheet.create({
     position: 'relative',
     marginRight: 12,
   },
-  avatarImg: {
+  avatarImgFrame: {
     width: 52,
     height: 52,
     borderRadius: 26,
-    borderWidth: 2,
-    borderColor: '#F59E0B',
+    borderWidth: 1.5,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarImg: {
+    width: 34,
+    height: 34,
+    borderRadius: 5,
   },
   avatarFallback: {
     width: 52,

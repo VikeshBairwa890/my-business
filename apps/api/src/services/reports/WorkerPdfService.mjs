@@ -1,6 +1,12 @@
 import PDFDocument from 'pdfkit';
 import prisma from '../../prisma.mjs';
 
+const formatRupees = (paise) => {
+  const rupees = Number(paise || 0) / 100;
+  const formatted = Math.abs(rupees).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  return rupees < 0 ? `-₹${formatted}` : `₹${formatted}`;
+};
+
 export class WorkerPdfService {
   static async generateWorkerReportPdf(workerId, query = {}) {
     const worker = await prisma.worker.findUnique({
@@ -38,6 +44,7 @@ export class WorkerPdfService {
       where: {
         orgId: worker.orgId,
         workerId: worker.id,
+        kind: 'WAGE_PAYMENT',
         date: { gte: startDate, lte: endDate },
         voidedAt: null,
       },
@@ -87,8 +94,8 @@ export class WorkerPdfService {
       doc.text(`Worker: ${worker.name}`, 55, y + 10);
       doc.text(`Skill / Role: ${worker.skill}`, 55, y + 28);
       doc.text(`Phone: ${worker.phone || 'N/A'}`, 230, y + 10);
-      doc.text(`Daily Rate: ₹${dailyRate}/day`, 230, y + 28);
-      doc.text(`OT Rate: ₹${overtimeRate}/hr`, 410, y + 28);
+      doc.text(`Daily Rate: ${formatRupees(dailyRate)}/day`, 230, y + 28);
+      doc.text(`OT Rate: ${formatRupees(overtimeRate)}/hr`, 410, y + 28);
 
       // Financial KPI Summary Cards
       y = 185;
@@ -96,9 +103,9 @@ export class WorkerPdfService {
       const kpis = [
         { label: 'Work Days', val: `${presentDays + halfDays * 0.5}`, color: '#0f172a' },
         { label: 'OT Hours', val: `${(totalOtMinutes / 60).toFixed(1)} hrs`, color: '#0f172a' },
-        { label: 'Earned Wage', val: `₹${totalEarned.toLocaleString('en-IN')}`, color: '#059669' },
-        { label: 'Advances Paid', val: `₹${totalPaid.toLocaleString('en-IN')}`, color: '#dc2626' },
-        { label: 'Net Balance', val: `₹${balance.toLocaleString('en-IN')}`, color: balance >= 0 ? '#0284c7' : '#dc2626' },
+        { label: 'Earned Wage', val: formatRupees(totalEarned), color: '#059669' },
+        { label: 'Advances Paid', val: formatRupees(totalPaid), color: '#dc2626' },
+        { label: 'Net Balance', val: formatRupees(balance), color: balance >= 0 ? '#0284c7' : '#dc2626' },
       ];
 
       kpis.forEach((kpi, idx) => {
@@ -143,7 +150,7 @@ export class WorkerPdfService {
           doc.text(String(att.overtimeMinutes || 0), 180, y + 5);
           doc.text((siteMap.get(att.siteId) || 'Site').slice(0, 22), 250, y + 5);
           doc.text((att.notes || '-').slice(0, 20), 380, y + 5);
-          doc.text(`₹${Number(att.amount).toLocaleString('en-IN')}`, 480, y + 5, { align: 'right', width: 70 });
+          doc.text(formatRupees(att.amount), 480, y + 5, { align: 'right', width: 70 });
           y += 18;
         });
       }
@@ -181,7 +188,7 @@ export class WorkerPdfService {
           doc.text(ent.date.toISOString().slice(0, 10), 45, y + 5);
           doc.text(ent.mode || 'CASH', 140, y + 5);
           doc.text((ent.description || 'Wage payment').slice(0, 35), 230, y + 5);
-          doc.text(`₹${Number(ent.amount).toLocaleString('en-IN')}`, 460, y + 5, { align: 'right', width: 90 });
+          doc.text(formatRupees(ent.amount), 460, y + 5, { align: 'right', width: 90 });
           y += 18;
         });
       }

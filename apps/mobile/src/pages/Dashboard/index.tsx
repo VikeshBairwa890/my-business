@@ -96,8 +96,8 @@ export function DashboardPage({
             const p = JSON.parse(profStr);
             setLocalFirmName(p.firmName || '');
             setLocalContractorName(p.contractorName || '');
-            if (!storedAvatar && (p.avatar || p.photo || p.image)) {
-              storedAvatar = p.avatar || p.photo || p.image;
+            if (!storedAvatar && (p.avatar || p.photo || p.image || p.logo)) {
+              storedAvatar = p.avatar || p.photo || p.image || p.logo;
             }
           } catch { }
         } else {
@@ -152,6 +152,7 @@ export function DashboardPage({
       user?.image ||
       data?.user?.avatar ||
       data?.user?.photo ||
+      (data?.organization as any)?.logo ||
       localAvatar;
 
     if (!raw) return null;
@@ -424,12 +425,13 @@ export function DashboardPage({
                 onPress={() => setSidebarOpen(true)}
                 style={({ pressed }) => [
                   styles.appLogoBox,
+                  avatarUri ? styles.appLogoBoxWithImage : null,
                   pressed && styles.avatarPressed,
                 ]}
                 accessibilityLabel="Open Sidebar Menu"
               >
                 {avatarUri ? (
-                  <Image source={{ uri: avatarUri }} style={styles.avatarImage} />
+                  <Image source={{ uri: avatarUri }} style={styles.avatarImage} resizeMode="contain" />
                 ) : (
                   <View style={styles.avatarInitialsBox}>
                     <Text style={styles.avatarInitialsText}>{initials}</Text>
@@ -920,14 +922,23 @@ const styles = StyleSheet.create({
       default: { elevation: 2 },
     }),
   },
+  appLogoBoxWithImage: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#E2E8F0',
+    ...Platform.select({
+      web: { boxShadow: '0 2px 8px rgba(15, 23, 42, 0.08)' },
+      default: { elevation: 2 },
+    }),
+  },
   avatarPressed: {
     opacity: 0.8,
     transform: [{ scale: 0.94 }],
   },
   avatarImage: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 28,
+    height: 28,
+    borderRadius: 4,
   },
   avatarInitialsBox: {
     width: 40,
