@@ -157,7 +157,7 @@ export function SidebarDrawer({
                 }}
                 accessibilityLabel="View Profile"
               >
-                {/* Profile Avatar with Online Dot */}
+                {/* Profile Avatar */}
                 <View style={styles.avatarWrap}>
                   {avatarUri ? (
                     <View style={styles.avatarImgFrame}>
@@ -168,7 +168,6 @@ export function SidebarDrawer({
                       <Text style={styles.avatarFallbackText}>{initials}</Text>
                     </View>
                   )}
-                  <View style={styles.onlineDot} />
                 </View>
 
                 <View style={styles.profileTextWrap}>

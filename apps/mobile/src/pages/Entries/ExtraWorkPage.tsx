@@ -20,7 +20,7 @@ import { BillImageViewerModal } from '../../components/bills/BillImageViewerModa
 import { BillAttachmentPicker } from '../../components/bills/BillAttachmentPicker';
 import { saveDocToIndexedDB, uploadDocToServer } from '../../storage/docStorage';
 import { Snapshot, Row } from '../../types';
-import { money } from '../../finance';
+import { money, sanitizeAmountInput } from '../../finance';
 import { today } from '../../forms';
 import { useLanguage } from '../../i18n';
 import { showToast } from '../../context/ToastContext';
@@ -88,14 +88,6 @@ export function ExtraWorkPage({
     () => data.sites.find((s) => s.id === formSiteId),
     [data.sites, formSiteId]
   );
-
-  // Recent extra work entries
-  const recentExtras = useMemo(() => {
-    return data.entries
-      .filter((e) => !e.voided_at && e.kind === 'EXTRA')
-      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
-      .slice(0, 10);
-  }, [data.entries]);
 
   const handleSaveExtra = async () => {
     setLocalError('');
@@ -375,7 +367,7 @@ export function ExtraWorkPage({
                     <Text style={[styles.amountCurrencyPrefix, { color: '#0284C7' }]}>₹</Text>
                     <TextInput
                       value={formAmount}
-                      onChangeText={setFormAmount}
+                      onChangeText={(val) => setFormAmount(sanitizeAmountInput(val))}
                       placeholder="25000"
                       keyboardType="numeric"
                       placeholderTextColor="#94A3B8"
@@ -452,95 +444,6 @@ export function ExtraWorkPage({
                 </Pressable>
               </View>
             </View>
-          </Card>
-
-          {/* 3. RECENT EXTRA WORK LIST */}
-          <Card style={styles.recentBillsCard}>
-            <View style={styles.recentHeaderRow}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <View style={[styles.recentHeaderIcon, { backgroundColor: '#E0F2FE' }]}>
-                  <AppIcon name="add-circle" size={16} color="#0284C7" />
-                </View>
-                <View>
-                  <Text style={styles.recentTitle}>
-                    {lang === 'hi' ? 'हाल ही के एक्स्ट्रा काम' : 'Recent Extra Work Records'}
-                  </Text>
-                  <Text style={styles.recentSubtitle}>
-                    {lang === 'hi'
-                      ? 'अंतिम 10 अतिरिक्त कार्य प्रविष्टियाँ'
-                      : 'Last 10 recorded extra work entries'}
-                  </Text>
-                </View>
-              </View>
-              <View style={[styles.badgePill, { backgroundColor: '#E0F2FE' }]}>
-                <Text style={[styles.badgePillText, { color: '#0284C7' }]}>{recentExtras.length} Items</Text>
-              </View>
-            </View>
-
-            {recentExtras.length === 0 ? (
-              <View style={styles.emptyStateBox}>
-                <AppIcon name="add-circle-outline" size={32} color="#CBD5E1" />
-                <Text style={styles.emptyStateTitle}>
-                  {lang === 'hi' ? 'कोई एक्स्ट्रा काम दर्ज नहीं है' : 'No extra work recorded yet'}
-                </Text>
-                <Text style={styles.emptyStateSubtitle}>
-                  {lang === 'hi'
-                    ? 'ऊपर दिए गए फ़ॉर्म से पहला एक्स्ट्रा काम दर्ज करें'
-                    : 'Use the form above to add extra work'}
-                </Text>
-              </View>
-            ) : (
-              <View style={styles.billsList}>
-                {recentExtras.map((item) => {
-                  const site = data.sites.find((s) => s.id === item.site_id);
-                  const isDue = item.mode === 'RECORD';
-
-                  return (
-                    <View key={item.id} style={styles.billItemRow}>
-                      <View style={styles.billItemLeft}>
-                        <View style={[styles.billItemIcon, { backgroundColor: '#E0F2FE' }]}>
-                          <AppIcon name="add-circle" size={16} color="#0284C7" />
-                        </View>
-                        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                          <Text style={styles.billItemDesc} numberOfLines={1}>
-                            {item.description || 'Extra Work Scope'}
-                          </Text>
-                          <View style={styles.billItemMetaRow}>
-                            <Text style={styles.billItemParty} numberOfLines={1}>
-                              🏢 {site?.name || 'Site'} • {item.party || 'Client'}
-                            </Text>
-                            <Text style={styles.billItemDate}>
-                              • {String(item.date).slice(0, 10)}
-                            </Text>
-                          </View>
-                        </View>
-                      </View>
-
-                      <View style={styles.billItemRight}>
-                        <Text style={styles.billItemAmount}>
-                          {money(item.amount)}
-                        </Text>
-                        <View
-                          style={[
-                            styles.billModeBadge,
-                            isDue ? styles.billModeBadgeDue : styles.billModeBadgePaid,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.billModeBadgeText,
-                              isDue ? styles.billModeTextDue : styles.billModeTextPaid,
-                            ]}
-                          >
-                            {isDue ? 'Due' : (item.mode || 'CASH')}
-                          </Text>
-                        </View>
-                      </View>
-                    </View>
-                  );
-                })}
-              </View>
-            )}
           </Card>
         </View>
       </ScrollView>

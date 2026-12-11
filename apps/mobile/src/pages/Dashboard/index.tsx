@@ -437,8 +437,6 @@ export function DashboardPage({
                     <Text style={styles.avatarInitialsText}>{initials}</Text>
                   </View>
                 )}
-                {/* Active Online Indicator */}
-                <View style={styles.onlineBadgeDot} />
               </Pressable>
 
               {/* Greeting Title & Contractor Name (Non-clickable pure info) */}
@@ -536,30 +534,26 @@ export function DashboardPage({
             {actionRows.map((row, rowIndex) => (
               <View key={`row-${rowIndex}`} style={styles.hubGridRow}>
                 {row.map((item) => (
-                  <Pressable
-                    key={item.id}
-                    onPress={item.onPress}
-                    style={({ pressed }) => [
-                      styles.hubActionItem,
-                      pressed && styles.itemPressed,
-                    ]}
-                    accessibilityLabel={item.label}
-                  >
-                    <View
-                      style={[
+                  <View key={item.id} style={styles.hubActionItem}>
+                    <Pressable
+                      onPress={item.onPress}
+                      style={({ pressed }) => [
                         styles.quickIconCircle,
                         {
                           backgroundColor: item.bg,
                           borderColor: item.border,
                         },
+                        pressed && styles.itemPressed,
                       ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={item.label}
                     >
                       <AppIcon name={item.icon} size={25} color={item.iconColor} />
-                    </View>
+                    </Pressable>
                     <Text style={styles.quickActionLabel} numberOfLines={2}>
                       {item.label}
                     </Text>
-                  </Pressable>
+                  </View>
                 ))}
               </View>
             ))}
@@ -1219,7 +1213,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     marginBottom: 8,
     ...Platform.select({
-      web: { boxShadow: '0 2px 8px rgba(0,0,0,0.06)' },
+      web: { boxShadow: '0 2px 8px rgba(0,0,0,0.06)', cursor: 'pointer' } as any,
       default: { elevation: 2 },
     }),
   },

@@ -38,9 +38,9 @@ export class EntryService {
         : Promise.resolve(null),
       isSupplierPayment
         ? prisma.entry.aggregate({
-            where: { orgId, linkedEntryId, voidedAt: null },
-            _sum: { amount: true },
-          })
+          where: { orgId, linkedEntryId, voidedAt: null },
+          _sum: { amount: true },
+        })
         : Promise.resolve(null),
     ]);
 

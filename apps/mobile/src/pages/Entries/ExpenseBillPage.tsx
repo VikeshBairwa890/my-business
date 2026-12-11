@@ -20,7 +20,7 @@ import { BillImageViewerModal } from '../../components/bills/BillImageViewerModa
 import { BillAttachmentPicker } from '../../components/bills/BillAttachmentPicker';
 import { saveDocToIndexedDB, uploadDocToServer } from '../../storage/docStorage';
 import { Snapshot, Row } from '../../types';
-import { money } from '../../finance';
+import { money, sanitizeAmountInput } from '../../finance';
 import { today } from '../../forms';
 import { useLanguage } from '../../i18n';
 import { showToast } from '../../context/ToastContext';
@@ -95,14 +95,6 @@ export function ExpenseBillPage({
     () => data.sites.find((s) => s.id === formSiteId),
     [data.sites, formSiteId]
   );
-
-  // Recent expense entries
-  const recentExpenses = useMemo(() => {
-    return data.entries
-      .filter((e) => !e.voided_at && e.kind === 'EXPENSE')
-      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
-      .slice(0, 10);
-  }, [data.entries]);
 
   const handleSaveExpense = async () => {
     setLocalError('');
@@ -312,7 +304,7 @@ export function ExpenseBillPage({
                     <Text style={[styles.amountCurrencyPrefix, { color: '#7C3AED' }]}>₹</Text>
                     <TextInput
                       value={formAmount}
-                      onChangeText={setFormAmount}
+                      onChangeText={(val) => setFormAmount(sanitizeAmountInput(val))}
                       placeholder="1800"
                       keyboardType="numeric"
                       placeholderTextColor="#94A3B8"
@@ -434,87 +426,6 @@ export function ExpenseBillPage({
                 </Pressable>
               </View>
             </View>
-          </Card>
-
-          {/* 3. RECENT EXPENSES LIST */}
-          <Card style={styles.recentBillsCard}>
-            <View style={styles.recentHeaderRow}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <View style={[styles.recentHeaderIcon, { backgroundColor: '#F3E8FF' }]}>
-                  <AppIcon name="receipt" size={16} color="#7C3AED" />
-                </View>
-                <View>
-                  <Text style={styles.recentTitle}>Recent Site Expenses</Text>
-                  <Text style={styles.recentSubtitle}>Last 10 recorded expenses</Text>
-                </View>
-              </View>
-              <View style={[styles.badgePill, { backgroundColor: '#F3E8FF' }]}>
-                <Text style={[styles.badgePillText, { color: '#7C3AED' }]}>{recentExpenses.length} Records</Text>
-              </View>
-            </View>
-
-            {recentExpenses.length === 0 ? (
-              <View style={styles.emptyStateBox}>
-                <AppIcon name="receipt-outline" size={32} color="#CBD5E1" />
-                <Text style={styles.emptyStateTitle}>No expenses recorded yet</Text>
-                <Text style={styles.emptyStateSubtitle}>
-                  Use the form above to add your first expense
-                </Text>
-              </View>
-            ) : (
-              <View style={styles.billsList}>
-                {recentExpenses.map((exp) => {
-                  const site = data.sites.find((s) => s.id === exp.site_id);
-                  const isDue = exp.mode === 'RECORD';
-                  const displayDesc = (exp.description || 'Site Expense').replace(/\s*\([\u0900-\u097F\/\s-]+\)/g, '');
-                  const displayParty = (exp.party || 'Expense').replace(/\s*\([\u0900-\u097F\/\s-]+\)/g, '');
-
-                  return (
-                    <View key={exp.id} style={styles.billItemRow}>
-                      <View style={styles.billItemLeft}>
-                        <View style={[styles.billItemIcon, { backgroundColor: '#F3E8FF' }]}>
-                          <AppIcon name="receipt" size={16} color="#7C3AED" />
-                        </View>
-                        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                          <Text style={styles.billItemDesc} numberOfLines={1}>
-                            {displayDesc}
-                          </Text>
-                          <View style={styles.billItemMetaRow}>
-                            <Text style={styles.billItemParty} numberOfLines={1}>
-                              🏢 {site?.name || 'Site'} • {displayParty}
-                            </Text>
-                            <Text style={styles.billItemDate}>
-                              • {String(exp.date).slice(0, 10)}
-                            </Text>
-                          </View>
-                        </View>
-                      </View>
-
-                      <View style={styles.billItemRight}>
-                        <Text style={styles.billItemAmount}>
-                          {money(exp.amount)}
-                        </Text>
-                        <View
-                          style={[
-                            styles.billModeBadge,
-                            isDue ? styles.billModeBadgeDue : styles.billModeBadgePaid,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.billModeBadgeText,
-                              isDue ? styles.billModeTextDue : styles.billModeTextPaid,
-                            ]}
-                          >
-                            {isDue ? 'Due' : (exp.mode || 'CASH')}
-                          </Text>
-                        </View>
-                      </View>
-                    </View>
-                  );
-                })}
-              </View>
-            )}
           </Card>
         </View>
       </ScrollView>

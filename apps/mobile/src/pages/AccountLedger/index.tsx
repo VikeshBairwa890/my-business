@@ -18,13 +18,19 @@ import { Snapshot, Row } from '../../types';
 import { money, extractPaymentNarration } from '../../finance';
 import { entryLabels, today } from '../../forms';
 
-type LedgerSection = 'PASSBOOK' | 'LABOUR' | 'MATERIAL' | 'PAYMENTS' | 'EXPENSE';
+export type LedgerSection = 'PASSBOOK' | 'LABOUR' | 'MATERIAL' | 'PAYMENTS' | 'EXPENSE';
 
 interface AccountLedgerPageProps {
   data: Snapshot;
   onBack: () => void;
   onOpenProfile?: () => void;
   onEditEntry?: (entry: Row) => void;
+  onOpenMaterialBill?: (entry: Row) => void;
+  onLongPressEntry?: (entry: Row) => void;
+  activeSection?: LedgerSection | null;
+  onActiveSectionChange?: (section: LedgerSection | null) => void;
+  selectedSupplierKey?: string | null;
+  onSelectedSupplierKeyChange?: (key: string | null) => void;
   refreshing: boolean;
   onRefresh: () => void;
 }
@@ -86,11 +92,13 @@ function CleanEntryList({
   emptyTitle,
   emptyDesc,
   onEditEntry,
+  onLongPressMaterial,
 }: {
   rows: CleanLedgerEntry[];
   emptyTitle: string;
   emptyDesc: string;
   onEditEntry?: (entry: Row) => void;
+  onLongPressMaterial?: (entry: Row) => void;
 }) {
   if (rows.length === 0) {
     return <EmptyState title={emptyTitle} description={emptyDesc} />;
@@ -98,54 +106,63 @@ function CleanEntryList({
 
   return (
     <View style={styles.listStack}>
-      {rows.map((item) => (
-        <Card key={item.id} style={styles.entryCard}>
-          <View style={styles.entryTopRow}>
-            <View style={styles.entryLeftCol}>
-              <View style={styles.entryMetaLine}>
-                <Text style={styles.entryDateText}>{item.date}</Text>
-                <View style={[styles.typeBadge, { backgroundColor: item.badgeBg }]}>
-                  <Text style={[styles.typeBadgeText, { color: item.badgeColor }]}>
-                    {item.badgeText}
-                  </Text>
+      {rows.map((item) => {
+        const canLongPressMaterial = Boolean(onLongPressMaterial);
+        const cardNode = (
+          <Card style={styles.entryCard}>
+            <View style={styles.entryTopRow}>
+              <View style={styles.entryLeftCol}>
+                <View style={styles.entryMetaLine}>
+                  <Text style={styles.entryDateText}>{item.date}</Text>
+                  <View style={[styles.typeBadge, { backgroundColor: item.badgeBg }]}>
+                    <Text style={[styles.typeBadgeText, { color: item.badgeColor }]}>
+                      {item.badgeText}
+                    </Text>
+                  </View>
                 </View>
+                <Text style={styles.entrySitePartyText} numberOfLines={1}>
+                  {item.sitePartyLine}
+                </Text>
               </View>
-              <Text style={styles.entrySitePartyText} numberOfLines={1}>
-                {item.sitePartyLine}
-              </Text>
+
+              <View style={styles.entryRightCol}>
+                <Text style={[styles.entryAmountText, { color: item.amountColor }]} numberOfLines={1}>
+                  {item.amountPrefix ? `${item.amountPrefix} ` : ''}
+                  {money(item.amount)}
+                </Text>
+                {item.mode ? (
+                  <View style={styles.modeTag}>
+                    <Text style={styles.modeTagText}>{item.mode}</Text>
+                  </View>
+                ) : null}
+              </View>
             </View>
 
-            <View style={styles.entryRightCol}>
-              <Text style={[styles.entryAmountText, { color: item.amountColor }]} numberOfLines={1}>
-                {item.amountPrefix ? `${item.amountPrefix} ` : ''}
-                {money(item.amount)}
-              </Text>
-              {item.mode ? (
-                <View style={styles.modeTag}>
-                  <Text style={styles.modeTagText}>{item.mode}</Text>
-                </View>
-              ) : null}
+            <View style={styles.narrationRow}>
+              <View style={styles.narrationBox}>
+                <Text style={styles.narrationText} numberOfLines={2}>
+                  {item.narration}
+                </Text>
+              </View>
             </View>
-          </View>
+          </Card>
+        );
 
-          <View style={styles.narrationRow}>
-            <View style={styles.narrationBox}>
-              <Text style={styles.narrationText} numberOfLines={2}>
-                {item.narration}
-              </Text>
-            </View>
-            {onEditEntry ? (
-              <Pressable
-                onPress={() => onEditEntry(item.rawEntry)}
-                style={({ pressed }) => [styles.entryEditBtn, pressed && { opacity: 0.75 }]}
-                accessibilityLabel="Edit entry"
-              >
-                <AppIcon name="create-outline" size={15} color="#1D4ED8" />
-              </Pressable>
-            ) : null}
-          </View>
-        </Card>
-      ))}
+        if (canLongPressMaterial) {
+          return (
+            <Pressable
+              key={item.id}
+              delayLongPress={350}
+              onLongPress={() => onLongPressMaterial?.(item.rawEntry)}
+              style={({ pressed }) => (pressed ? { opacity: 0.8 } : undefined)}
+            >
+              {cardNode}
+            </Pressable>
+          );
+        }
+
+        return <React.Fragment key={item.id}>{cardNode}</React.Fragment>;
+      })}
     </View>
   );
 }
@@ -155,15 +172,32 @@ export function AccountLedgerPage({
   onBack,
   onOpenProfile,
   onEditEntry,
+  onOpenMaterialBill,
+  onLongPressEntry,
+  activeSection: controlledSection,
+  onActiveSectionChange,
+  selectedSupplierKey: controlledSupplierKey,
+  onSelectedSupplierKeyChange,
   refreshing,
   onRefresh,
 }: AccountLedgerPageProps) {
-  const [activeSection, setActiveSection] = useState<LedgerSection | null>(null);
+  const [internalSection, setInternalSection] = useState<LedgerSection | null>(null);
+  const activeSection = controlledSection !== undefined ? controlledSection : internalSection;
+  const setActiveSection = (section: LedgerSection | null) => {
+    if (onActiveSectionChange) onActiveSectionChange(section);
+    else setInternalSection(section);
+  };
   const [search, setSearch] = useState('');
   const [selectedWorkerId, setSelectedWorkerId] = useState<string | null>(null);
   const [workerPickerOpen, setWorkerPickerOpen] = useState(false);
   const [workerSearch, setWorkerSearch] = useState('');
-  const [selectedSupplierKey, setSelectedSupplierKey] = useState<string | null>(null);
+  const [internalSupplierKey, setInternalSupplierKey] = useState<string | null>(null);
+  const selectedSupplierKey =
+    controlledSupplierKey !== undefined ? controlledSupplierKey : internalSupplierKey;
+  const setSelectedSupplierKey = (key: string | null) => {
+    if (onSelectedSupplierKeyChange) onSelectedSupplierKeyChange(key);
+    else setInternalSupplierKey(key);
+  };
   const [paymentFilter, setPaymentFilter] = useState<'ALL' | 'IN' | 'OUT'>('ALL');
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
@@ -865,6 +899,7 @@ export function AccountLedgerPage({
           {activeSection === 'PASSBOOK' ? (
             <CleanEntryList
               onEditEntry={onEditEntry}
+              onLongPressMaterial={onLongPressEntry || onOpenMaterialBill}
               rows={passbookRows}
               emptyTitle="No Passbook Entries"
               emptyDesc="No money received or outgoing payments match this filter."
@@ -984,6 +1019,7 @@ export function AccountLedgerPage({
 
                 <CleanEntryList
                   onEditEntry={onEditEntry}
+                  onLongPressMaterial={onLongPressEntry || onOpenMaterialBill}
                   rows={selectedWorkerData.rows}
                   emptyTitle="No Payment Entries"
                   emptyDesc="No wage payments or receipts match this filter for the selected worker."
@@ -1030,6 +1066,7 @@ export function AccountLedgerPage({
 
                 <CleanEntryList
                   onEditEntry={onEditEntry}
+                  onLongPressMaterial={onLongPressEntry || onOpenMaterialBill}
                   rows={selectedSupplierRows}
                   emptyTitle="No Material Entries"
                   emptyDesc="No material bills or payments match this filter."
@@ -1099,6 +1136,7 @@ export function AccountLedgerPage({
 
               <CleanEntryList
                 onEditEntry={onEditEntry}
+                onLongPressMaterial={onLongPressEntry || onOpenMaterialBill}
                 rows={paymentRows}
                 emptyTitle="No Payments Found"
                 emptyDesc="No receipts or outgoing payments match this filter."
@@ -1112,6 +1150,7 @@ export function AccountLedgerPage({
           {activeSection === 'EXPENSE' ? (
             <CleanEntryList
               onEditEntry={onEditEntry}
+              onLongPressMaterial={onLongPressEntry || onOpenMaterialBill}
               rows={expenseRows}
               emptyTitle="No Expenses Found"
               emptyDesc="No site expenses match this filter."

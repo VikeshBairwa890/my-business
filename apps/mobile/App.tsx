@@ -27,7 +27,7 @@ import { SitesPage, NewSitePage, EditSitePage } from './src/pages/Sites';
 import { AttendancePage, BulkAttendancePage, MarkAttendancePage } from './src/pages/Attendance';
 import { LabourPage, EditWorkerPage } from './src/pages/Labour';
 import { HisabPage, VoidEntryPage } from './src/pages/Hisab';
-import { AccountLedgerPage } from './src/pages/AccountLedger';
+import { AccountLedgerPage, LedgerSection } from './src/pages/AccountLedger';
 import { ReportsPage } from './src/pages/Reports';
 import { ProfilePage, ProfileUpdateValues } from './src/pages/Profile';
 import { NotificationsPage } from './src/pages/Notifications';
@@ -165,7 +165,9 @@ function MainApp() {
   );
   const [isNewSite, setIsNewSite] = useState<boolean>(initialRoute.isNewSite);
   const [activeEntryKind, setActiveEntryKind] = useState<string | null>(initialRoute.activeEntryKind);
-  const [activeEntryParams, setActiveEntryParams] = useState<{ siteId?: string; workerId?: string; bill?: Row } | null>(null);
+  const [activeEntryParams, setActiveEntryParams] = useState<{ siteId?: string; workerId?: string; bill?: Row; returnTab?: string } | null>(null);
+  const [reportSection, setReportSection] = useState<LedgerSection | null>(null);
+  const [reportSupplierKey, setReportSupplierKey] = useState<string | null>(null);
   const [attendanceSubpage, setAttendanceSubpage] = useState<'MENU' | 'DAILY' | 'MONTHLY' | 'BULK'>(() => {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       const p = window.location.pathname;
@@ -184,6 +186,10 @@ function MainApp() {
   useEffect(() => {
     if (tab !== 'attendance') {
       setAttendanceSubpage('MENU');
+    }
+    if (tab !== 'report') {
+      setReportSection(null);
+      setReportSupplierKey(null);
     }
   }, [tab]);
 
@@ -710,12 +716,12 @@ function MainApp() {
           entries: (prev.entries || []).map((item) =>
             item.id === entry.id
               ? {
-                  ...item,
-                  ...values,
-                  ...(updatedRecord || {}),
-                  amount: Number(updatedRecord?.amount ?? values.amount),
-                  date: String(updatedRecord?.date ?? values.date).slice(0, 10),
-                }
+                ...item,
+                ...values,
+                ...(updatedRecord || {}),
+                amount: Number(updatedRecord?.amount ?? values.amount),
+                date: String(updatedRecord?.date ?? values.date).slice(0, 10),
+              }
               : item
           ),
         };
@@ -934,12 +940,15 @@ function MainApp() {
   }, [fromNotifications, handleBackFromNotifications]);
 
   const handleBackFromEntry = useCallback(() => {
+    const returnTab = activeEntryParams?.returnTab;
     const sId = activeEntryParams?.siteId;
     const wId = activeEntryParams?.workerId;
     const isSupplierPayment = activeEntryKind === 'SUPPLIER_PAYMENT';
     setActiveEntryKind(null);
     setActiveEntryParams(null);
-    if (isSupplierPayment) {
+    if (returnTab === 'report') {
+      navigate('report', '/report', null, false, null, null);
+    } else if (isSupplierPayment) {
       navigate('ledger', '/ledger', null, false, null, null);
     } else if (sId) {
       navigate('sites', `/sites/${sId}`, sId, false);
@@ -1272,7 +1281,13 @@ function MainApp() {
     const prevSnapshot = data;
     const spec = siteForm();
     const entityId = commandKey();
-    const transformedData = spec.transform(values);
+    let transformedData: Record<string, any>;
+    try {
+      transformedData = spec.transform(values);
+    } catch (err: any) {
+      showToast(err?.message || 'Please enter a valid amount (max 2 decimals)', 'e');
+      return;
+    }
     const requestKey = commandKey();
     const body = {
       action: spec.action,
@@ -1423,7 +1438,13 @@ function MainApp() {
     const prevSnapshot = data;
     const spec = entryForm(data, kind, siteId, workerId, bill);
     const entityId = commandKey();
-    const transformedData = spec.transform(values);
+    let transformedData: Record<string, any>;
+    try {
+      transformedData = spec.transform(values);
+    } catch (err: any) {
+      showToast(err?.message || 'Please enter a valid amount (max 2 decimals)', 'e');
+      return;
+    }
     const requestKey = commandKey();
     const body = {
       action: spec.action,
@@ -1433,17 +1454,20 @@ function MainApp() {
 
     // 1. Instant optimistic entry creation & immediate navigation (0ms wait!)
     const isSupplierPayment = kind === 'SUPPLIER_PAYMENT';
+    const stayOnEntryPage = ['MATERIAL', 'WAGE_PAYMENT', 'EXPENSE', 'EXTRA', 'RECEIPT'].includes(kind);
     const stayedOnPayments = tab === 'payments' && !activeEntryKind;
     mutationSeqRef.current += 1;
     const mySeq = mutationSeqRef.current;
     setError('');
     pendingRef.current = null;
-    setActiveEntryKind(null);
-    setActiveEntryParams(null);
-    if (isSupplierPayment) {
-      navigate('ledger', '/ledger', null, false, null, null);
-    } else if (!stayedOnPayments) {
-      navigate('home', '/', null, false, null, null);
+    if (!stayOnEntryPage) {
+      setActiveEntryKind(null);
+      setActiveEntryParams(null);
+      if (isSupplierPayment) {
+        navigate('ledger', '/ledger', null, false, null, null);
+      } else if (!stayedOnPayments) {
+        navigate('home', '/', null, false, null, null);
+      }
     }
 
     setData((prev) => {
@@ -1883,6 +1907,7 @@ function MainApp() {
               onSave={(vals) =>
                 handleSaveEntry('MATERIAL', vals, activeEntryParams?.siteId, undefined, activeEntryParams?.bill)
               }
+              onUpdateEntry={handleUpdateEntry}
               onRefresh={() => refresh()}
               refreshing={refreshing}
               onOpenProfile={() => handleNavigate('profile')}
@@ -2068,7 +2093,14 @@ function MainApp() {
               {tab === 'report' && (
                 <AccountLedgerPage
                   data={data}
-                  onEditEntry={(entry) => setEditingEntry(entry)}
+                  activeSection={reportSection}
+                  onActiveSectionChange={setReportSection}
+                  selectedSupplierKey={reportSupplierKey}
+                  onSelectedSupplierKeyChange={setReportSupplierKey}
+                  onOpenMaterialBill={(bill) => {
+                    setActiveEntryParams({ siteId: bill.site_id, bill, returnTab: 'report' });
+                    setActiveEntryKind('MATERIAL');
+                  }}
                   onOpenProfile={() => handleNavigate('profile')}
                   onBack={() => navigate('home', '/', null, false, null, null)}
                   refreshing={refreshing}

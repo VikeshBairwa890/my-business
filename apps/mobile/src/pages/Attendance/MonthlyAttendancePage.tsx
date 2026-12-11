@@ -426,6 +426,10 @@ export function MonthlyAttendancePage({
                     <Text style={styles.monthSummaryLabel}>Absent</Text>
                     <Text style={[styles.monthSummaryVal, { color: '#DC2626' }]}>{workerMonthStats.absent}</Text>
                   </View>
+                  <View style={[styles.monthSummaryChip, { backgroundColor: '#F8FAFC', borderColor: '#CBD5E1' }]}>
+                    <Text style={styles.monthSummaryLabel}>Total Days</Text>
+                    <Text style={[styles.monthSummaryVal, { color: '#0F172A' }]}>{workerMonthStats.totalUnits}</Text>
+                  </View>
                 </View>
 
                 {/* 7-Column Weekday Header Row (Monday to Sunday) */}

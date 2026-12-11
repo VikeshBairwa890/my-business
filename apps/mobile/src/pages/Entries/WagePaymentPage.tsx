@@ -17,7 +17,7 @@ import { Card } from '../../components/common/Card';
 import { TopNavBar } from '../../components/common/TopNavBar';
 import { CalendarPickerModal } from '../../components/common/CalendarPickerModal';
 import { Snapshot, Row } from '../../types';
-import { money, workerSummary, sortEntriesNewestFirst, extractPaymentNarration } from '../../finance';
+import { money, workerSummary, sortEntriesNewestFirst, extractPaymentNarration, sanitizeAmountInput } from '../../finance';
 import { today } from '../../forms';
 import { useLanguage } from '../../i18n';
 import { showToast } from '../../context/ToastContext';
@@ -86,13 +86,6 @@ export function WagePaymentPage({
     if (!selectedWorker) return null;
     return workerSummary(selectedWorker, data.attendance, data.entries);
   }, [data, selectedWorker]);
-
-  // Recent wage entries
-  const recentPayments = useMemo(() => {
-    return sortEntriesNewestFirst(
-      data.entries.filter((e) => !e.voided_at && e.kind === 'WAGE_PAYMENT')
-    ).slice(0, 10);
-  }, [data.entries]);
 
   const handleSavePayment = () => {
     setLocalError('');
@@ -276,7 +269,7 @@ export function WagePaymentPage({
                     <Text style={styles.amountCurrencyPrefix}>₹</Text>
                     <TextInput
                       value={formAmount}
-                      onChangeText={setFormAmount}
+                      onChangeText={(val) => setFormAmount(sanitizeAmountInput(val))}
                       placeholder="1500"
                       keyboardType="numeric"
                       placeholderTextColor="#94A3B8"
@@ -386,85 +379,6 @@ export function WagePaymentPage({
                 </Pressable>
               </View>
             </View>
-          </Card>
-
-          {/* 3. RECENT WAGE PAYMENTS LIST */}
-          <Card style={styles.recentBillsCard}>
-            <View style={styles.recentHeaderRow}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <View style={styles.recentHeaderIcon}>
-                  <AppIcon name="cash" size={16} color="#16A34A" />
-                </View>
-                <View>
-                  <Text style={styles.recentTitle}>
-                    {lang === 'hi' ? 'हाल ही के लेबर भुगतान' : 'Recent Wage Payments'}
-                  </Text>
-                  <Text style={styles.recentSubtitle}>
-                    {lang === 'hi'
-                      ? 'अंतिम 10 मजदूरी भुगतान प्रविष्टियाँ'
-                      : 'Last 10 wage payouts'}
-                  </Text>
-                </View>
-              </View>
-              <View style={styles.badgePill}>
-                <Text style={styles.badgePillText}>{recentPayments.length} Payouts</Text>
-              </View>
-            </View>
-
-            {recentPayments.length === 0 ? (
-              <View style={styles.emptyStateBox}>
-                <AppIcon name="cash-outline" size={32} color="#CBD5E1" />
-                <Text style={styles.emptyStateTitle}>
-                  {lang === 'hi' ? 'कोई मजदूरी भुगतान दर्ज नहीं है' : 'No wage payments yet'}
-                </Text>
-                <Text style={styles.emptyStateSubtitle}>
-                  {lang === 'hi'
-                    ? 'ऊपर दिए गए फ़ॉर्म से पहला भुगतान दर्ज करें'
-                    : 'Use the form above to record your first payment'}
-                </Text>
-              </View>
-            ) : (
-              <View style={styles.billsList}>
-                {recentPayments.map((p) => {
-                  const site = data.sites.find((s) => s.id === p.site_id);
-                  const worker = data.workers.find((w) => w.id === p.worker_id);
-
-                  return (
-                    <View key={p.id} style={styles.billItemRow}>
-                      <View style={styles.billItemLeft}>
-                        <View style={styles.billItemIcon}>
-                          <AppIcon name="person" size={16} color="#16A34A" />
-                        </View>
-                        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                          <Text style={styles.billItemDesc} numberOfLines={1}>
-                            {worker?.name || p.party || 'Worker'}
-                          </Text>
-                          <View style={styles.billItemMetaRow}>
-                            <Text style={styles.billItemParty} numberOfLines={1}>
-                              🏢 {site?.name || 'Site'} • {extractPaymentNarration(p.description, 'Wage')}
-                            </Text>
-                            <Text style={styles.billItemDate}>
-                              • {String(p.date).slice(0, 10)}
-                            </Text>
-                          </View>
-                        </View>
-                      </View>
-
-                      <View style={styles.billItemRight}>
-                        <Text style={styles.billItemAmount}>
-                          {money(p.amount)}
-                        </Text>
-                        <View style={styles.billModeBadgePaid}>
-                          <Text style={styles.billModeTextPaid}>
-                            {p.mode || 'CASH'}
-                          </Text>
-                        </View>
-                      </View>
-                    </View>
-                  );
-                })}
-              </View>
-            )}
           </Card>
         </View>
       </ScrollView>

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   View,
   Text,
@@ -19,12 +19,18 @@ import { TopNavBar } from '../../components/common/TopNavBar';
 import { CalendarPickerModal } from '../../components/common/CalendarPickerModal';
 import { BillImageViewerModal } from '../../components/bills/BillImageViewerModal';
 import { BillAttachmentPicker } from '../../components/bills/BillAttachmentPicker';
-import { saveDocToIndexedDB, uploadDocToServer } from '../../storage/docStorage';
+import {
+  saveDocToIndexedDB,
+  uploadDocToServer,
+  getDocFromIndexedDB,
+  fetchDocFromServer,
+} from '../../storage/docStorage';
 import { Snapshot, Row } from '../../types';
-import { money } from '../../finance';
+import { money, paise, sanitizeAmountInput } from '../../finance';
 import { today } from '../../forms';
 import { useLanguage } from '../../i18n';
 import { showToast } from '../../context/ToastContext';
+import { EditEntryValues } from '../../components/common/EditEntryModal';
 
 export interface MaterialBillPageProps {
   data: Snapshot;
@@ -32,6 +38,7 @@ export interface MaterialBillPageProps {
   error: string;
   onBack: () => void;
   onSave: (values: Record<string, string>) => void;
+  onUpdateEntry?: (entry: Row, values: EditEntryValues) => Promise<void>;
   onRefresh?: () => void;
   refreshing?: boolean;
   onOpenProfile?: () => void;
@@ -67,10 +74,12 @@ export function MaterialBillPage({
   error,
   onBack,
   onSave,
+  onUpdateEntry,
   onRefresh,
   refreshing = false,
   onOpenProfile,
   siteId: initialSiteId,
+  bill: initialBill,
 }: MaterialBillPageProps) {
   const { lang } = useLanguage();
 
@@ -93,27 +102,74 @@ export function MaterialBillPage({
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [localError, setLocalError] = useState('');
 
-  // Image Viewer State
+  const scrollRef = useRef<ScrollView>(null);
+
+  // Image Viewer & Editing Bill State
   const [viewingImage, setViewingImage] = useState<{ url: string; title: string } | null>(null);
+  const [editingBill, setEditingBill] = useState<Row | null>(null);
+  const [editingDocId, setEditingDocId] = useState<string>('');
 
   const selectedSite = useMemo(
     () => data.sites.find((s) => s.id === formSiteId),
     [data.sites, formSiteId]
   );
 
-  // Recent material entries for quick reference
-  const recentBills = useMemo(() => {
-    return data.entries
-      .filter((e) => !e.voided_at && e.kind === 'MATERIAL')
-      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
-      .slice(0, 10);
-  }, [data.entries]);
+  const handleLoadBillIntoForm = async (bill: Row) => {
+    const docMatch = bill.reference ? String(bill.reference).match(/\[doc:([^\]]+)\]/) : null;
+    const docId = docMatch ? docMatch[1] : '';
+    const cleanRef = bill.reference
+      ? String(bill.reference).replace(/\[doc:[^\]]+\]/g, '').trim()
+      : '';
+
+    setEditingBill(bill);
+    setEditingDocId(docId);
+    setFormSiteId(String(bill.site_id || ''));
+    setFormParty(String(bill.party || ''));
+    setFormDate(String(bill.date || today()).slice(0, 10));
+    setFormDescription(String(bill.description || ''));
+    setFormQty(bill.quantity ? String(bill.quantity) : '');
+    setFormUnit(bill.unit ? String(bill.unit) : 'Bags');
+    setFormRate('');
+    setFormAmount(String(Number(bill.amount || 0) / 100));
+    setFormMode(String(bill.mode || 'RECORD'));
+    setFormRef(cleanRef);
+    setFormNotes('');
+    setFormPhotoUrl('');
+    setFormPhotoName('');
+    setLocalError('');
+
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+
+    if (docId) {
+      try {
+        const local = await getDocFromIndexedDB(docId);
+        if (local && local.dataUrl) {
+          setFormPhotoUrl(local.dataUrl);
+          setFormPhotoName((local as any).name || 'bill.jpg');
+          return;
+        }
+        const remote = await fetchDocFromServer(docId);
+        if (remote && remote.blobUrl) {
+          setFormPhotoUrl(remote.blobUrl);
+          setFormPhotoName('bill.jpg');
+        }
+      } catch {
+        // ignore if doc missing
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (initialBill) {
+      handleLoadBillIntoForm(initialBill);
+    }
+  }, [initialBill?.id]);
 
   const handleCalculateAmount = (qtyStr: string, rateStr: string) => {
     const q = parseFloat(qtyStr);
     const r = parseFloat(rateStr);
     if (!isNaN(q) && !isNaN(r) && q > 0 && r > 0) {
-      setFormAmount(String(Math.round(q * r)));
+      setFormAmount(sanitizeAmountInput(String(Math.round(q * r * 100) / 100)));
     }
   };
 
@@ -142,23 +198,27 @@ export function MaterialBillPage({
 
     let finalDocId = '';
     if (formPhotoUrl) {
-      const genId = 'doc_' + Date.now();
-      try {
-        await saveDocToIndexedDB(
-          genId,
-          formPhotoName || 'bill.jpg',
-          formPhotoUrl,
-          'image/jpeg'
-        );
-        uploadDocToServer(
-          genId,
-          formPhotoName || 'bill.jpg',
-          formPhotoUrl,
-          'image/jpeg'
-        ).catch(() => { });
-        finalDocId = genId;
-      } catch (e) {
-        // Continue if local storage fails
+      if (editingBill && editingDocId && formPhotoUrl.startsWith('blob:')) {
+        finalDocId = editingDocId;
+      } else {
+        const genId = 'doc_' + Date.now();
+        try {
+          await saveDocToIndexedDB(
+            genId,
+            formPhotoName || 'bill.jpg',
+            formPhotoUrl,
+            'image/jpeg'
+          );
+          uploadDocToServer(
+            genId,
+            formPhotoName || 'bill.jpg',
+            formPhotoUrl,
+            'image/jpeg'
+          ).catch(() => { });
+          finalDocId = genId;
+        } catch (e) {
+          if (editingBill && editingDocId) finalDocId = editingDocId;
+        }
       }
     }
 
@@ -172,20 +232,48 @@ export function MaterialBillPage({
       descParts.push(formNotes.trim());
     }
 
-    onSave({
-      site_id: formSiteId,
-      date: formDate,
-      party: formParty.trim() || 'Material Supplier',
-      description: descParts.join(' • '),
-      quantity: formQty.trim() || '',
-      unit: formUnit.trim() || 'job',
-      amount: formAmount,
-      mode: formMode,
-      reference: formRef.trim() || finalDocId || '',
-      due_date: '',
-    });
+    const docTag = finalDocId ? `[doc:${finalDocId}]` : '';
+    const combinedRef = [formRef.trim(), docTag].filter(Boolean).join(' ');
+
+    if (editingBill && onUpdateEntry) {
+      let amountPaise = 0;
+      try {
+        amountPaise = paise(formAmount);
+      } catch (err: any) {
+        showToast(err?.message || 'Enter a valid amount', 'e');
+        return;
+      }
+      await onUpdateEntry(editingBill, {
+        site_id: formSiteId,
+        date: formDate,
+        amount: amountPaise,
+        description: descParts.join(' • '),
+        party: formParty.trim() || 'Material Supplier',
+        mode: formMode,
+        reference: combinedRef,
+      });
+      if (initialBill) {
+        onBack();
+        return;
+      }
+    } else {
+      onSave({
+        site_id: formSiteId,
+        date: formDate,
+        party: formParty.trim() || 'Material Supplier',
+        description: descParts.join(' • '),
+        quantity: formQty.trim() || '',
+        unit: formUnit.trim() || 'job',
+        amount: formAmount,
+        mode: formMode,
+        reference: combinedRef,
+        due_date: '',
+      });
+    }
 
     // Reset Form fields
+    setEditingBill(null);
+    setEditingDocId('');
     setFormParty('');
     setFormDescription('');
     setFormQty('');
@@ -212,6 +300,7 @@ export function MaterialBillPage({
       />
 
       <ScrollView
+        ref={scrollRef}
         style={styles.root}
         contentContainerStyle={styles.scroll}
         refreshControl={
@@ -234,7 +323,9 @@ export function MaterialBillPage({
                 </View>
                 <View>
                   <Text style={styles.formTitle}>
-                    {lang === 'hi' ? 'मटेरियल बिल प्रविष्टि' : 'Material Bill Entry'}
+                    {editingBill
+                      ? (lang === 'hi' ? 'मटेरियल बिल देखें / अपडेट करें' : 'Edit / View Material Bill')
+                      : (lang === 'hi' ? 'मटेरियल बिल प्रविष्टि' : 'Material Bill Entry')}
                   </Text>
                   <Text style={styles.formSubtitle}>
                     {lang === 'hi'
@@ -263,7 +354,7 @@ export function MaterialBillPage({
                   <AppIcon name="business" size={16} color="#0284C7" />
                   <Text style={styles.siteBoxText} numberOfLines={1}>
                     {selectedSite
-                      ? `🏢 ${selectedSite.name}`
+                      ? selectedSite.name
                       : (lang === 'hi' ? 'साइट चुनें' : 'Select Work Site')}
                   </Text>
                   <AppIcon name="chevron-down" size={14} color="#64748B" />
@@ -277,7 +368,7 @@ export function MaterialBillPage({
                     {data.sites.map((s) => (
                       <Picker.Item
                         key={s.id}
-                        label={`🏢 ${s.name}`}
+                        label={s.name}
                         value={s.id}
                       />
                     ))}
@@ -406,7 +497,7 @@ export function MaterialBillPage({
                     <Text style={styles.amountCurrencyPrefix}>₹</Text>
                     <TextInput
                       value={formAmount}
-                      onChangeText={setFormAmount}
+                      onChangeText={(val) => setFormAmount(sanitizeAmountInput(val))}
                       placeholder="19000"
                       keyboardType="numeric"
                       placeholderTextColor="#94A3B8"
@@ -504,6 +595,8 @@ export function MaterialBillPage({
               <View style={styles.formActionRow}>
                 <Pressable
                   onPress={() => {
+                    setEditingBill(null);
+                    setEditingDocId('');
                     setFormParty('');
                     setFormDescription('');
                     setFormQty('');
@@ -518,7 +611,7 @@ export function MaterialBillPage({
                   style={styles.formCancelBtn}
                 >
                   <Text style={styles.formCancelBtnText}>
-                    {lang === 'hi' ? 'साफ़ करें' : 'Clear'}
+                    {editingBill ? (lang === 'hi' ? 'नया बिल' : 'Cancel Edit') : (lang === 'hi' ? 'साफ़ करें' : 'Clear')}
                   </Text>
                 </Pressable>
 
@@ -533,102 +626,15 @@ export function MaterialBillPage({
                     <>
                       <AppIcon name="checkmark" size={16} color="#FFFFFF" />
                       <Text style={styles.formSaveBtnText}>
-                        {lang === 'hi' ? 'बिल सेव करें' : 'Save Bill'}
+                        {editingBill
+                          ? (lang === 'hi' ? 'बिल अपडेट करें' : 'Update Bill')
+                          : (lang === 'hi' ? 'बिल सेव करें' : 'Save Bill')}
                       </Text>
                     </>
                   )}
                 </Pressable>
               </View>
             </View>
-          </Card>
-
-          {/* 3. RECENT MATERIAL BILLS LIST (Clean, compact ledger view) */}
-          <Card style={styles.recentBillsCard}>
-            <View style={styles.recentHeaderRow}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <View style={styles.recentHeaderIcon}>
-                  <AppIcon name="receipt" size={16} color="#D97706" />
-                </View>
-                <View>
-                  <Text style={styles.recentTitle}>
-                    {lang === 'hi' ? 'हाल ही के मटेरियल बिल' : 'Recent Material Bills'}
-                  </Text>
-                  <Text style={styles.recentSubtitle}>
-                    {lang === 'hi'
-                      ? 'अंतिम 10 सामान खरीद प्रविष्टियाँ'
-                      : 'Last 10 recorded material purchases'}
-                  </Text>
-                </View>
-              </View>
-              <View style={styles.badgePill}>
-                <Text style={styles.badgePillText}>{recentBills.length} Bills</Text>
-              </View>
-            </View>
-
-            {recentBills.length === 0 ? (
-              <View style={styles.emptyStateBox}>
-                <AppIcon name="cube-outline" size={32} color="#CBD5E1" />
-                <Text style={styles.emptyStateTitle}>
-                  {lang === 'hi' ? 'कोई मटेरियल बिल दर्ज नहीं है' : 'No material bills yet'}
-                </Text>
-                <Text style={styles.emptyStateSubtitle}>
-                  {lang === 'hi'
-                    ? 'ऊपर दिए गए फ़ॉर्म से पहला बिल दर्ज करें'
-                    : 'Use the form above to add your first bill'}
-                </Text>
-              </View>
-            ) : (
-              <View style={styles.billsList}>
-                {recentBills.map((bill) => {
-                  const site = data.sites.find((s) => s.id === bill.site_id);
-                  const isDue = bill.mode === 'RECORD';
-
-                  return (
-                    <View key={bill.id} style={styles.billItemRow}>
-                      <View style={styles.billItemLeft}>
-                        <View style={styles.billItemIcon}>
-                          <AppIcon name="cube" size={16} color="#D97706" />
-                        </View>
-                        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                          <Text style={styles.billItemDesc} numberOfLines={1}>
-                            {bill.description || 'Material Purchase'}
-                          </Text>
-                          <View style={styles.billItemMetaRow}>
-                            <Text style={styles.billItemParty} numberOfLines={1}>
-                              🏢 {site?.name || 'Site'} • {bill.party || 'Supplier'}
-                            </Text>
-                            <Text style={styles.billItemDate}>
-                              • {String(bill.date).slice(0, 10)}
-                            </Text>
-                          </View>
-                        </View>
-                      </View>
-
-                      <View style={styles.billItemRight}>
-                        <Text style={styles.billItemAmount}>
-                          {money(bill.amount)}
-                        </Text>
-                        <View
-                          style={[
-                            styles.billModeBadge,
-                            isDue ? styles.billModeBadgeDue : styles.billModeBadgePaid,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.billModeBadgeText,
-                              isDue ? styles.billModeTextDue : styles.billModeTextPaid,
-                            ]}
-                          >
-                            {isDue ? 'Due' : (bill.mode || 'PAID')}
-                          </Text>
-                        </View>
-                      </View>
-                    </View>
-                  );
-                })}
-              </View>
-            )}
           </Card>
         </View>
       </ScrollView>
@@ -639,6 +645,7 @@ export function MaterialBillPage({
           visible={isCalendarOpen}
           title={lang === 'hi' ? 'बिल दिनांक चुनें' : 'Select Bill Date'}
           selectedDate={formDate}
+          allowClear={false}
           onSelect={(d) => {
             if (d) setFormDate(d);
             setIsCalendarOpen(false);

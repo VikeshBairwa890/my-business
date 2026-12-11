@@ -9,6 +9,21 @@ export const workerSummary: (worker: any, attendance: any[], entries: any[]) => 
 export const reportText: (data: any, siteId?: string) => string = Finance.reportText;
 
 /**
+ * Sanitizes rupee amount input to digits with at most 2 decimal places (e.g. "100.55").
+ */
+export function sanitizeAmountInput(raw: string): string {
+  const cleaned = String(raw || '').replace(/[^0-9.]/g, '');
+  const dotIdx = cleaned.indexOf('.');
+  if (dotIdx === -1) return cleaned.slice(0, 9);
+  const whole = dotIdx === 0 ? '0' : cleaned.slice(0, dotIdx).slice(0, 9);
+  const frac = cleaned
+    .slice(dotIdx + 1)
+    .replace(/\./g, '')
+    .slice(0, 2);
+  return `${whole}.${frac}`;
+}
+
+/**
  * Sorts ledger entries newest-first by date (YYYY-MM-DD), breaking same-day ties by creation timestamp.
  */
 export function sortEntriesNewestFirst<T extends Record<string, any>>(entries: T[] = []): T[] {

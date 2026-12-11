@@ -134,13 +134,29 @@ export function NotificationsPage({
         subtitle={unreadCount > 0 ? `${unreadCount} unread alerts` : 'All caught up'}
         onBack={onBack}
         actions={
-          unreadCount > 0 ? (
+          rawNotifications.length > 0 ? (
             <Pressable
-              style={({ pressed }) => [styles.markAllBtn, pressed && styles.btnPressed]}
+              disabled={unreadCount === 0}
+              style={({ pressed }) => [
+                styles.markAllBtn,
+                unreadCount === 0 && { opacity: 0.5, backgroundColor: '#F1F5F9', borderColor: '#E2E8F0' },
+                pressed && unreadCount > 0 && styles.btnPressed,
+              ]}
               onPress={handleMarkAllRead}
             >
-              <Ionicons name="checkmark-done" size={14} color="#059669" />
-              <Text style={styles.markAllText}>Mark Read</Text>
+              <Ionicons
+                name="checkmark-done"
+                size={14}
+                color={unreadCount > 0 ? '#059669' : '#64748B'}
+              />
+              <Text
+                style={[
+                  styles.markAllText,
+                  unreadCount === 0 && { color: '#64748B' },
+                ]}
+              >
+                {unreadCount > 0 ? 'Mark All Read' : 'All Read'}
+              </Text>
             </Pressable>
           ) : undefined
         }

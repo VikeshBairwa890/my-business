@@ -17,7 +17,7 @@ import { Card } from '../../components/common/Card';
 import { TopNavBar } from '../../components/common/TopNavBar';
 import { CalendarPickerModal } from '../../components/common/CalendarPickerModal';
 import { Snapshot } from '../../types';
-import { money } from '../../finance';
+import { money, sanitizeAmountInput } from '../../finance';
 import { today } from '../../forms';
 import { useLanguage } from '../../i18n';
 import { showToast } from '../../context/ToastContext';
@@ -374,7 +374,7 @@ export function PaymentOutPage({
                     <Text style={styles.amountCurrencyPrefix}>₹</Text>
                     <TextInput
                       value={formAmount}
-                      onChangeText={setFormAmount}
+                      onChangeText={(val) => setFormAmount(sanitizeAmountInput(val))}
                       placeholder="5000"
                       keyboardType="numeric"
                       placeholderTextColor="#94A3B8"
