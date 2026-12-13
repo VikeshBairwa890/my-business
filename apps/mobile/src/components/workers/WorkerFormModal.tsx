@@ -1,5 +1,5 @@
 import * as ImagePicker from 'expo-image-picker';
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -12,12 +12,12 @@ import {
   Platform,
   useWindowDimensions,
   Image,
+  Keyboard,
 } from 'react-native';
 import { Colors } from '../../theme/colors';
 import { AppIcon } from '../icons/AppIcon';
 import { TopNavBar } from '../common/TopNavBar';
 import { FormSpec, Row, Snapshot } from '../../types';
-import { useLanguage } from '../../i18n';
 import { showToast } from '../../context/ToastContext';
 
 export interface WorkerFormModalProps {
@@ -58,15 +58,13 @@ export function WorkerFormModal({
   data,
   worker,
   busy,
-  error,
   onClose,
   onSave,
-  asPage = false,
 }: WorkerFormModalProps) {
-  const { lang } = useLanguage();
   const { width } = useWindowDimensions();
   const isDesktop = width > 768;
-  const isEdit = spec.action === 'worker.update' || !!worker;
+  const isNarrow = width < 380;
+  const isEdit = spec.action === 'worker.update' || Boolean(worker);
 
   const activeWorker = useMemo(() => {
     if (worker) return worker;
@@ -139,19 +137,64 @@ export function WorkerFormModal({
         : true
   );
 
-  const [validationError, setValidationError] = useState<string>('');
+  // Keyboard awareness for Native & Mobile Web
+  const scrollRef = useRef<ScrollView>(null);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      (e) => {
+        setKeyboardVisible(true);
+        const h = e.endCoordinates?.height;
+        setKeyboardHeight(h && h > 0 ? h : 280);
+      }
+    );
+    const hideSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => {
+        setKeyboardVisible(false);
+        setKeyboardHeight(0);
+      }
+    );
+
+    let removeVpListener: (() => void) | undefined;
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.visualViewport) {
+      const onResize = () => {
+        const winH = window.innerHeight;
+        const vpH = window.visualViewport?.height || winH;
+        const diff = winH - vpH;
+        if (diff > 120) {
+          setKeyboardVisible(true);
+          setKeyboardHeight(diff);
+        } else {
+          setKeyboardVisible(false);
+          setKeyboardHeight(0);
+        }
+      };
+      window.visualViewport.addEventListener('resize', onResize);
+      removeVpListener = () => window.visualViewport?.removeEventListener('resize', onResize);
+    }
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+      removeVpListener?.();
+    };
+  }, []);
+
+  const scrollInputIntoView = (yOffset: number) => {
+    setTimeout(() => scrollRef.current?.scrollTo({ y: yOffset, animated: true }), 90);
+    setTimeout(() => scrollRef.current?.scrollTo({ y: yOffset, animated: true }), 280);
+  };
 
   const handlePickImage = async () => {
     try {
       setUploadingImage(true);
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
-        showToast(
-          lang === 'hi'
-            ? 'फ़ोटो चुनने के लिए गैलरी की अनुमति दें'
-            : 'Please grant permission to access photos',
-          'e'
-        );
+        showToast('Please grant permission to access photos', 'e');
         setUploadingImage(false);
         return;
       }
@@ -233,35 +276,34 @@ export function WorkerFormModal({
     if (skill.id !== 'other') {
       setCustomSkill('');
     }
+    if (!isEdit && !dailyRate.trim()) {
+      setDailyRate(String(skill.defaultDailyRate));
+    }
     setIsSkillDropdownOpen(false);
   };
 
   const handleSubmit = () => {
-    setValidationError('');
-
     const cleanName = name.trim();
     if (!cleanName) {
-      showToast(
-        lang === 'hi' ? 'कृपया मजदूर का नाम लिखें' : 'Please enter worker full name',
-        'e'
-      );
+      showToast('Please enter worker full name', 'e');
+      return;
+    }
+
+    const cleanPhone = phone.trim();
+    const phoneDigits = cleanPhone.replace(/\D/g, '');
+    if (cleanPhone && (cleanPhone.length > 13 || phoneDigits.length < 10 || phoneDigits.length > 13)) {
+      showToast('Please enter a valid mobile number (10 to 13 characters)', 'e');
       return;
     }
 
     const dailyNum = parseFloat(dailyRate);
     if (isNaN(dailyNum) || dailyNum <= 0) {
-      showToast(
-        lang === 'hi' ? 'कृपया सही दिहाड़ी रेट डालें' : 'Please enter a valid daily wage rate',
-        'e'
-      );
+      showToast('Please enter a valid daily rate', 'e');
       return;
     }
 
     if (selectedSkillId === 'other' && !customSkill.trim()) {
-      showToast(
-        lang === 'hi' ? 'कृपया काम का नाम लिखें' : 'Please enter custom skill / work',
-        'e'
-      );
+      showToast('Please enter custom skill / work', 'e');
       return;
     }
 
@@ -273,7 +315,7 @@ export function WorkerFormModal({
 
     onSave({
       name: cleanName,
-      phone: phone.trim(),
+      phone: cleanPhone,
       skill: finalSkill,
       daily_rate: String(dailyNum),
       overtime_rate: String(validOtNum),
@@ -282,342 +324,318 @@ export function WorkerFormModal({
     });
   };
 
-  const displayError = validationError || error;
-
-  const content = (
-    <View style={styles.sheetContainer}>
-      {/* 1. STANDARD PAGE TOP NAVBAR */}
-      <TopNavBar
-        title={
-          isEdit
-            ? lang === 'hi'
-              ? 'मजदूर एडिट करें'
-              : 'Edit Worker'
-            : lang === 'hi'
-              ? 'नया मजदूर जोड़ें'
-              : 'Add New Worker'
-        }
-        onBack={() => !busy && onClose()}
-      />
-
-      {/* Error Banner */}
-      {displayError ? (
-        <View style={styles.errorBanner}>
-          <AppIcon name="alert-circle" size={15} color={Colors.danger} />
-          <Text style={styles.errorBannerText}>{displayError}</Text>
-        </View>
-      ) : null}
-
-      <ScrollView
-        style={styles.scrollArea}
-        contentContainerStyle={[styles.scrollContent, isDesktop && styles.scrollContentDesktop]}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        {/* 2. COMPACT CENTERED PHOTO AVATAR */}
-        <View style={styles.avatarSection}>
-          <Pressable
-            onPress={handlePickImage}
-            disabled={uploadingImage}
-            style={({ pressed }) => [styles.avatarTouch, pressed && { opacity: 0.85 }]}
-            accessibilityLabel="Upload worker photo"
-          >
-            {photo ? (
-              <Image source={{ uri: photo }} style={styles.avatarImage} />
-            ) : (
-              <View style={styles.avatarPlaceholder}>
-                <AppIcon name="person" size={30} color="#94A3B8" />
-              </View>
-            )}
-            <View style={styles.cameraBadge}>
-              {uploadingImage ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <AppIcon name="camera" size={13} color="#FFFFFF" />
-              )}
-            </View>
-          </Pressable>
-
-          <View style={styles.avatarLabelRow}>
-            <Pressable onPress={handlePickImage} disabled={uploadingImage}>
-              <Text style={styles.avatarActionText}>
-                {photo
-                  ? (lang === 'hi' ? 'फ़ोटो बदलें' : 'Change Photo')
-                  : (lang === 'hi' ? 'फ़ोटो जोड़ें (वैकल्पिक)' : 'Add Photo (Optional)')}
-              </Text>
-            </Pressable>
-            {photo ? (
-              <>
-                <Text style={styles.avatarDot}>•</Text>
-                <Pressable onPress={() => setPhoto('')}>
-                  <Text style={styles.avatarRemoveText}>
-                    {lang === 'hi' ? 'हटाएं' : 'Remove'}
-                  </Text>
-                </Pressable>
-              </>
-            ) : null}
-          </View>
-        </View>
-
-        {/* 3. SINGLE CLEAN FORM CARD */}
-        <View style={styles.formCard}>
-          {/* Full Name */}
-          <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>
-              {lang === 'hi' ? 'पूरा नाम' : 'Full Name'} <Text style={styles.reqStar}>*</Text>
-            </Text>
-            <View style={styles.inputBox}>
-              <AppIcon name="person-outline" size={16} color="#94A3B8" />
-              <TextInput
-                value={name}
-                onChangeText={setName}
-                placeholder={lang === 'hi' ? 'उदा. रमेश कुमार' : 'e.g. Ramesh Kumar'}
-                placeholderTextColor="#94A3B8"
-                style={styles.textInput}
-                autoCapitalize="words"
-                returnKeyType="next"
-              />
-              {name ? (
-                <Pressable onPress={() => setName('')} hitSlop={8}>
-                  <AppIcon name="close-circle" size={16} color="#CBD5E1" />
-                </Pressable>
-              ) : null}
-            </View>
-          </View>
-
-          {/* Mobile Number */}
-          <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>
-              {lang === 'hi' ? 'मोबाइल नंबर (वैकल्पिक)' : 'Mobile Number (Optional)'}
-            </Text>
-            <View style={styles.inputBox}>
-              <Text style={styles.phonePrefix}>+91</Text>
-              <View style={styles.prefixDivider} />
-              <TextInput
-                value={phone}
-                onChangeText={setPhone}
-                placeholder={lang === 'hi' ? '10 अंकों का नंबर' : '10-digit mobile number'}
-                placeholderTextColor="#94A3B8"
-                style={styles.textInput}
-                keyboardType="phone-pad"
-                maxLength={13}
-              />
-              {phone ? (
-                <Pressable onPress={() => setPhone('')} hitSlop={8}>
-                  <AppIcon name="close-circle" size={16} color="#CBD5E1" />
-                </Pressable>
-              ) : null}
-            </View>
-          </View>
-
-          {/* Skill / Work */}
-          <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>
-              {lang === 'hi' ? 'काम / श्रेणी' : 'Skill / Work'} <Text style={styles.reqStar}>*</Text>
-            </Text>
-            <Pressable
-              onPress={() => setIsSkillDropdownOpen((v) => !v)}
-              style={styles.inputBox}
-              accessibilityRole="button"
-            >
-              <AppIcon name={selectedSkill.icon} size={16} color="#2563EB" />
-              <Text style={styles.dropdownValText} numberOfLines={1}>
-                {selectedSkill.name}
-              </Text>
-              <AppIcon
-                name={isSkillDropdownOpen ? 'chevron-up' : 'chevron-down'}
-                size={16}
-                color="#94A3B8"
-              />
-            </Pressable>
-
-            {isSkillDropdownOpen && (
-              <View style={styles.dropdownList}>
-                {COMMON_SKILLS.map((skill, idx) => {
-                  const isSelected = selectedSkillId === skill.id;
-                  return (
-                    <Pressable
-                      key={skill.id}
-                      onPress={() => handleSelectSkill(skill)}
-                      style={[
-                        styles.dropdownRow,
-                        idx < COMMON_SKILLS.length - 1 && styles.dropdownRowBorder,
-                        isSelected && styles.dropdownRowActive,
-                      ]}
-                    >
-                      <AppIcon
-                        name={skill.icon}
-                        size={15}
-                        color={isSelected ? '#2563EB' : '#64748B'}
-                      />
-                      <Text
-                        style={[
-                          styles.dropdownRowText,
-                          isSelected && styles.dropdownRowTextActive,
-                        ]}
-                      >
-                        {skill.name}
-                      </Text>
-                      {isSelected && (
-                        <AppIcon name="checkmark" size={16} color="#2563EB" />
-                      )}
-                    </Pressable>
-                  );
-                })}
-              </View>
-            )}
-
-            {selectedSkillId === 'other' && (
-              <View style={[styles.inputBox, { marginTop: 6 }]}>
-                <AppIcon name="create-outline" size={16} color="#94A3B8" />
-                <TextInput
-                  value={customSkill}
-                  onChangeText={setCustomSkill}
-                  placeholder={lang === 'hi' ? 'काम का नाम लिखें (जैसे POP)' : 'Enter custom skill (e.g. POP)'}
-                  placeholderTextColor="#94A3B8"
-                  style={styles.textInput}
-                />
-              </View>
-            )}
-          </View>
-
-          {/* Rates Row — 2 Columns (Daily Wage & Overtime Rate) */}
-          <View style={styles.twoColRatesRow}>
-            {/* Column 1: Daily Wage Rate */}
-            <View style={[styles.fieldGroup, { flex: 1 }]}>
-              <Text style={styles.fieldLabel} numberOfLines={1}>
-                {lang === 'hi' ? 'दैनिक दिहाड़ी' : 'Daily Wage'} <Text style={styles.reqStar}>*</Text>
-              </Text>
-              <View style={styles.rateInputBox}>
-                <Text style={styles.rupeePrefix}>₹</Text>
-                <TextInput
-                  value={dailyRate}
-                  onChangeText={setDailyRate}
-                  placeholder="700"
-                  placeholderTextColor="#94A3B8"
-                  style={[styles.textInput, styles.rateInputText]}
-                  keyboardType="numeric"
-                />
-                <View style={styles.unitBadge}>
-                  <Text style={styles.unitSuffix}>/day</Text>
-                </View>
-              </View>
-            </View>
-
-            {/* Column 2: Overtime Rate */}
-            <View style={[styles.fieldGroup, { flex: 1 }]}>
-              <Text style={styles.fieldLabel} numberOfLines={1}>
-                {lang === 'hi' ? 'ओवरटाइम दर' : 'Overtime Rate'}
-              </Text>
-              <View style={styles.rateInputBox}>
-                <Text style={styles.rupeePrefix}>₹</Text>
-                <TextInput
-                  value={overtimeRate}
-                  onChangeText={(text) => {
-                    const cleaned = text.replace(/[^0-9.]/g, '');
-                    setOvertimeRate(cleaned);
-                  }}
-                  placeholder="100"
-                  placeholderTextColor="#94A3B8"
-                  style={[styles.textInput, styles.rateInputText]}
-                  keyboardType="numeric"
-                />
-                <View style={styles.unitBadge}>
-                  <Text style={styles.unitSuffix}>/hr</Text>
-                </View>
-              </View>
-            </View>
-          </View>
-
-          {/* Worker Status (Active / Inactive) */}
-          <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>
-              {lang === 'hi' ? 'स्थिति' : 'Status'}
-            </Text>
-            <View style={styles.statusTrack}>
-              <Pressable
-                onPress={() => setActive(true)}
-                style={({ pressed }) => [
-                  styles.statusPill,
-                  active && styles.statusPillActive,
-                  pressed && { opacity: 0.85 },
-                ]}
-              >
-                <AppIcon
-                  name={active ? 'checkmark-circle' : 'ellipse-outline'}
-                  size={16}
-                  color={active ? '#16A34A' : '#94A3B8'}
-                />
-                <Text style={[styles.statusPillText, active && styles.statusPillTextActive]}>
-                  {lang === 'hi' ? 'सक्रिय (Active)' : 'Active'}
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => setActive(false)}
-                style={({ pressed }) => [
-                  styles.statusPill,
-                  !active && styles.statusPillInactive,
-                  pressed && { opacity: 0.85 },
-                ]}
-              >
-                <AppIcon
-                  name={!active ? 'pause-circle' : 'ellipse-outline'}
-                  size={16}
-                  color={!active ? '#DC2626' : '#94A3B8'}
-                />
-                <Text style={[styles.statusPillText, !active && styles.statusPillTextInactive]}>
-                  {lang === 'hi' ? 'निष्क्रिय (Inactive)' : 'Inactive'}
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </ScrollView>
-
-      {/* 4. CLEAN STICKY FOOTER */}
-      <View style={styles.footerBar}>
-        <Pressable
-          onPress={() => !busy && onClose()}
-          style={styles.cancelBtn}
-          disabled={busy}
-        >
-          <Text style={styles.cancelBtnText}>
-            {lang === 'hi' ? 'रद्द करें' : 'Cancel'}
-          </Text>
-        </Pressable>
-
-        <Pressable
-          onPress={handleSubmit}
-          style={({ pressed }) => [
-            styles.saveBtn,
-            busy && { opacity: 0.65 },
-            pressed && !busy && { opacity: 0.9 },
-          ]}
-          disabled={busy}
-          accessibilityRole="button"
-        >
-          {busy ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
-          ) : (
-            <Text style={styles.saveBtnText}>
-              {isEdit
-                ? (lang === 'hi' ? 'सेव करें' : 'Save Changes')
-                : (lang === 'hi' ? 'मजदूर जोड़ें' : 'Add Worker')}
-            </Text>
-          )}
-        </Pressable>
-      </View>
-    </View>
-  );
-
   return (
     <View style={styles.pageRoot}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        {content}
+        {/* Standard Minimal Header */}
+        <TopNavBar
+          title={isEdit ? 'Edit Worker' : 'Add Worker'}
+          onBack={() => !busy && onClose()}
+        />
+
+        <ScrollView
+          ref={scrollRef}
+          style={styles.scrollArea}
+          contentContainerStyle={[
+            styles.scrollContent,
+            isDesktop && styles.scrollContentDesktop,
+            {
+              paddingBottom:
+                keyboardHeight > 0 ? keyboardHeight + 90 : keyboardVisible ? 300 : 28,
+            },
+          ]}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.formCard}>
+            {/* Compact Horizontal Photo Header */}
+            <View style={styles.profileTopRow}>
+              <Pressable
+                onPress={handlePickImage}
+                disabled={uploadingImage}
+                style={({ pressed }) => [styles.avatarTouch, pressed && { opacity: 0.85 }]}
+                accessibilityLabel="Upload worker photo"
+              >
+                {photo ? (
+                  <Image source={{ uri: photo }} style={styles.avatarImage} />
+                ) : (
+                  <View style={styles.avatarPlaceholder}>
+                    <AppIcon name="person" size={24} color="#94A3B8" />
+                  </View>
+                )}
+                <View style={styles.cameraBadge}>
+                  {uploadingImage ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <AppIcon name="camera" size={11} color="#FFFFFF" />
+                  )}
+                </View>
+              </Pressable>
+
+              <View style={styles.profileMetaCol}>
+                <Text style={styles.profileHintTitle}>
+                  {photo ? 'Worker Photo Added' : 'Worker Photo (Optional)'}
+                </Text>
+                <View style={styles.avatarLabelRow}>
+                  <Pressable onPress={handlePickImage} disabled={uploadingImage}>
+                    <Text style={styles.avatarActionText}>
+                      {photo ? 'Change Photo' : 'Upload Photo'}
+                    </Text>
+                  </Pressable>
+                  {photo ? (
+                    <>
+                      <Text style={styles.avatarDot}>•</Text>
+                      <Pressable onPress={() => setPhoto('')}>
+                        <Text style={styles.avatarRemoveText}>Remove</Text>
+                      </Pressable>
+                    </>
+                  ) : null}
+                </View>
+              </View>
+            </View>
+
+            {/* Full Name */}
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>
+                Full Name <Text style={styles.reqStar}>*</Text>
+              </Text>
+              <View style={styles.inputBox}>
+                <AppIcon name="person-outline" size={16} color="#94A3B8" />
+                <TextInput
+                  value={name}
+                  onChangeText={setName}
+                  placeholder="e.g. Ramesh Kumar"
+                  placeholderTextColor="#94A3B8"
+                  style={styles.textInput}
+                  autoCapitalize="words"
+                  returnKeyType="next"
+                />
+              </View>
+            </View>
+
+            {/* Mobile Number */}
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>Mobile Number (Optional)</Text>
+              <View style={styles.inputBox}>
+                <AppIcon name="call-outline" size={16} color="#94A3B8" />
+                <TextInput
+                  value={phone}
+                  onChangeText={(val) => setPhone(val.replace(/[^\d+]/g, '').slice(0, 13))}
+                  placeholder="Mobile number (e.g. +919876543210)"
+                  placeholderTextColor="#94A3B8"
+                  style={styles.textInput}
+                  keyboardType="phone-pad"
+                  maxLength={13}
+                />
+
+              </View>
+            </View>
+
+            {/* Skill / Role Dropdown */}
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>
+                Skill / Role <Text style={styles.reqStar}>*</Text>
+              </Text>
+              <Pressable
+                onPress={() => setIsSkillDropdownOpen((v) => !v)}
+                style={styles.inputBox}
+                accessibilityRole="button"
+              >
+                <AppIcon name={selectedSkill.icon} size={16} color="#2563EB" />
+                <Text style={styles.dropdownValText} numberOfLines={1}>
+                  {selectedSkill.name}
+                </Text>
+                <AppIcon
+                  name={isSkillDropdownOpen ? 'chevron-up' : 'chevron-down'}
+                  size={16}
+                  color="#94A3B8"
+                />
+              </Pressable>
+
+              {isSkillDropdownOpen && (
+                <View style={styles.dropdownList}>
+                  <ScrollView
+                    style={{ maxHeight: 190 }}
+                    nestedScrollEnabled
+                    keyboardShouldPersistTaps="handled"
+                    showsVerticalScrollIndicator
+                  >
+                    {COMMON_SKILLS.map((skill, idx) => {
+                      const isSelected = selectedSkillId === skill.id;
+                      return (
+                        <Pressable
+                          key={skill.id}
+                          onPress={() => handleSelectSkill(skill)}
+                          style={[
+                            styles.dropdownRow,
+                            idx < COMMON_SKILLS.length - 1 && styles.dropdownRowBorder,
+                            isSelected && styles.dropdownRowActive,
+                          ]}
+                        >
+                          <AppIcon
+                            name={skill.icon}
+                            size={15}
+                            color={isSelected ? '#2563EB' : '#64748B'}
+                          />
+                          <Text
+                            style={[
+                              styles.dropdownRowText,
+                              isSelected && styles.dropdownRowTextActive,
+                            ]}
+                          >
+                            {skill.name}
+                          </Text>
+                          {isSelected && (
+                            <AppIcon name="checkmark" size={16} color="#2563EB" />
+                          )}
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+              )}
+
+              {selectedSkillId === 'other' && (
+                <View style={[styles.inputBox, { marginTop: 6 }]}>
+                  <AppIcon name="create-outline" size={16} color="#94A3B8" />
+                  <TextInput
+                    value={customSkill}
+                    onChangeText={setCustomSkill}
+                    placeholder="Enter custom skill (e.g. POP, Flooring)"
+                    placeholderTextColor="#94A3B8"
+                    style={styles.textInput}
+                    onFocus={() => scrollInputIntoView(200)}
+                  />
+                </View>
+              )}
+            </View>
+
+            {/* Daily Rate & Overtime Rate */}
+            <View style={[styles.ratesRow, isNarrow && styles.ratesCol]}>
+              <View style={[styles.fieldGroup, { flex: 1 }]}>
+                <Text style={styles.fieldLabel} numberOfLines={1}>
+                  Daily Rate <Text style={styles.reqStar}>*</Text>
+                </Text>
+                <View style={styles.rateInputBox}>
+                  <Text style={styles.rupeePrefix}>₹</Text>
+                  <TextInput
+                    value={dailyRate}
+                    onChangeText={(t) => setDailyRate(t.replace(/[^0-9.]/g, ''))}
+                    placeholder="700"
+                    placeholderTextColor="#94A3B8"
+                    style={[styles.textInput, styles.rateInputText]}
+                    keyboardType="decimal-pad"
+                    onFocus={() => scrollInputIntoView(280)}
+                  />
+                  <View style={styles.unitBadge}>
+                    <Text style={styles.unitSuffix}>/day</Text>
+                  </View>
+                </View>
+              </View>
+
+              <View style={[styles.fieldGroup, { flex: 1 }]}>
+                <Text style={styles.fieldLabel} numberOfLines={1}>
+                  Overtime Rate
+                </Text>
+                <View style={styles.rateInputBox}>
+                  <Text style={styles.rupeePrefix}>₹</Text>
+                  <TextInput
+                    value={overtimeRate}
+                    onChangeText={(t) => setOvertimeRate(t.replace(/[^0-9.]/g, ''))}
+                    placeholder="100"
+                    placeholderTextColor="#94A3B8"
+                    style={[styles.textInput, styles.rateInputText]}
+                    keyboardType="decimal-pad"
+                    onFocus={() => scrollInputIntoView(310)}
+                  />
+                  <View style={styles.unitBadge}>
+                    <Text style={styles.unitSuffix}>/hr</Text>
+                  </View>
+                </View>
+              </View>
+            </View>
+
+            {/* Worker Status */}
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>Status</Text>
+              <View style={styles.statusTrack}>
+                <Pressable
+                  onPress={() => setActive(true)}
+                  style={({ pressed }) => [
+                    styles.statusPill,
+                    active && styles.statusPillActive,
+                    pressed && { opacity: 0.85 },
+                  ]}
+                >
+                  <AppIcon
+                    name={active ? 'checkmark-circle' : 'ellipse-outline'}
+                    size={16}
+                    color={active ? '#16A34A' : '#94A3B8'}
+                  />
+                  <Text style={[styles.statusPillText, active && styles.statusPillTextActive]}>
+                    Active
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => setActive(false)}
+                  style={({ pressed }) => [
+                    styles.statusPill,
+                    !active && styles.statusPillInactive,
+                    pressed && { opacity: 0.85 },
+                  ]}
+                >
+                  <AppIcon
+                    name={!active ? 'pause-circle' : 'ellipse-outline'}
+                    size={16}
+                    color={!active ? '#DC2626' : '#94A3B8'}
+                  />
+                  <Text style={[styles.statusPillText, !active && styles.statusPillTextInactive]}>
+                    Inactive
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        </ScrollView>
+
+        {/* STICKY FOOTER (hidden while mobile keyboard is open so bottom fields stay unobstructed) */}
+        {(!keyboardVisible || isDesktop) ? (
+          <View style={styles.footerBar}>
+            <View style={[styles.footerInner, isDesktop && styles.footerInnerDesktop]}>
+              <Pressable
+                onPress={() => !busy && onClose()}
+                style={styles.cancelBtn}
+                disabled={busy}
+              >
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </Pressable>
+
+              <Pressable
+                onPress={handleSubmit}
+                style={({ pressed }) => [
+                  styles.saveBtn,
+                  busy && { opacity: 0.65 },
+                  pressed && !busy && { opacity: 0.9 },
+                ]}
+                disabled={busy}
+                accessibilityRole="button"
+              >
+                {busy ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.saveBtnText}>
+                    {isEdit ? 'Save Changes' : 'Add Worker'}
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
       </KeyboardAvoidingView>
     </View>
   );
@@ -626,144 +644,85 @@ export function WorkerFormModal({
 const styles = StyleSheet.create({
   pageRoot: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: Colors.background,
   },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-  },
-  modalOverlayDesktop: {
-    backgroundColor: 'rgba(15, 23, 42, 0.55)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  modalCard: {
-    flex: 1,
-    width: '100%',
-    backgroundColor: '#F8FAFC',
-  },
-  modalCardDesktop: {
-    maxWidth: 460,
-    width: '100%',
-    maxHeight: '90%',
-    borderRadius: 20,
-    overflow: 'hidden',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.16,
-    shadowRadius: 24,
-    elevation: 12,
-  },
-  sheetContainer: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-  },
-
-  /* Header */
-  topHeader: {
-    height: 54,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-start',
-    gap: 10,
-    paddingHorizontal: 12,
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-  },
-  iconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...(Platform.OS === 'web' ? { cursor: 'pointer', outlineStyle: 'none' as any } : {}),
-  },
-  headerTitle: {
-    flex: 1,
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-
-  /* Error Banner */
-  errorBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#FEF2F2',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#FECACA',
-  },
-  errorBannerText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Colors.danger,
-    flex: 1,
-  },
-
-  /* Body */
   scrollArea: {
     flex: 1,
   },
   scrollContent: {
-    padding: 16,
+    padding: 14,
     paddingBottom: 28,
-    gap: 14,
   },
   scrollContentDesktop: {
-    maxWidth: 560,
+    maxWidth: 520,
     width: '100%',
     alignSelf: 'center',
     paddingVertical: 18,
   },
-
-  /* Compact Avatar Upload */
-  avatarSection: {
+  formCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 15,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    gap: 14,
+    ...Platform.select({
+      web: { boxShadow: '0 1px 4px rgba(15, 23, 42, 0.04)' } as any,
+      default: { elevation: 1 },
+    }),
+  },
+  profileTopRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 6,
-    gap: 8,
+    gap: 12,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
   },
   avatarTouch: {
-    width: 74,
-    height: 74,
+    width: 56,
+    height: 56,
     position: 'relative',
-    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
   },
   avatarImage: {
-    width: 74,
-    height: 74,
-    borderRadius: 37,
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
     backgroundColor: '#FFFFFF',
-    resizeMode: 'cover',
   },
   avatarPlaceholder: {
-    width: 74,
-    height: 74,
-    borderRadius: 37,
-    backgroundColor: '#E2E8F0',
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: Colors.border,
   },
   cameraBadge: {
     position: 'absolute',
-    bottom: 0,
-    right: 0,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: '#2563EB',
+    bottom: -1,
+    right: -1,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: Colors.primary,
     borderWidth: 2,
     borderColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  profileMetaCol: {
+    flex: 1,
+    gap: 3,
+  },
+  profileHintTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: Colors.textPrimary,
   },
   avatarLabelRow: {
     flexDirection: 'row',
@@ -771,33 +730,18 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   avatarActionText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#2563EB',
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: Colors.primary,
   },
   avatarDot: {
     fontSize: 12,
     color: '#CBD5E1',
   },
   avatarRemoveText: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '600',
-    color: '#DC2626',
-  },
-
-  /* Single Clean Form Card */
-  formCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    gap: 14,
-  },
-  twoColRatesRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
+    color: Colors.danger,
   },
   fieldGroup: {
     gap: 6,
@@ -808,92 +752,39 @@ const styles = StyleSheet.create({
     color: '#334155',
   },
   reqStar: {
-    color: '#EF4444',
+    color: Colors.danger,
   },
   inputBox: {
-    height: 46,
+    height: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 9,
     backgroundColor: '#F8FAFC',
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: Colors.border,
     paddingHorizontal: 12,
-  },
-  rateInputBox: {
-    height: 46,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#F8FAFC',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    paddingHorizontal: 8,
-    overflow: 'hidden',
   },
   textInput: {
     flex: 1,
     minWidth: 0,
     fontSize: 14,
-    color: '#0F172A',
+    fontWeight: '500',
+    color: Colors.textPrimary,
     paddingVertical: 0,
-    ...(Platform.OS === 'web'
-      ? ({
-        outlineStyle: 'none',
-        outlineWidth: 0,
-      } as any)
-      : {}),
-  },
-  phonePrefix: {
-    fontSize: 13.5,
-    fontWeight: '700',
-    color: '#475569',
-  },
-  prefixDivider: {
-    width: 1,
-    height: 18,
-    backgroundColor: '#CBD5E1',
-  },
-  rupeePrefix: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#0F172A',
-    flexShrink: 0,
-  },
-  rateInputText: {
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  unitBadge: {
-    backgroundColor: '#EEF2F6',
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: 6,
-    flexShrink: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  unitSuffix: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#475569',
-    flexShrink: 0,
-    lineHeight: 14,
-    ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap', userSelect: 'none' } as any) : {}),
+    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : {}),
   },
   dropdownValText: {
     flex: 1,
     fontSize: 14,
     fontWeight: '600',
-    color: '#0F172A',
+    color: Colors.textPrimary,
   },
   dropdownList: {
     backgroundColor: '#FFFFFF',
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: Colors.border,
     overflow: 'hidden',
     marginTop: 4,
   },
@@ -903,7 +794,6 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: 12,
     paddingVertical: 11,
-    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
   },
   dropdownRowBorder: {
     borderBottomWidth: 1,
@@ -922,8 +812,46 @@ const styles = StyleSheet.create({
     color: '#2563EB',
     fontWeight: '700',
   },
-
-  /* Status Segmented Track */
+  ratesRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  ratesCol: {
+    flexDirection: 'column',
+    gap: 12,
+  },
+  rateInputBox: {
+    height: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    paddingHorizontal: 10,
+  },
+  rupeePrefix: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: Colors.textPrimary,
+  },
+  rateInputText: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  unitBadge: {
+    backgroundColor: '#EEF2F6',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  unitSuffix: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#475569',
+  },
   statusTrack: {
     flexDirection: 'row',
     backgroundColor: '#F1F5F9',
@@ -931,7 +859,7 @@ const styles = StyleSheet.create({
     padding: 4,
     gap: 6,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: Colors.border,
   },
   statusPill: {
     flex: 1,
@@ -941,28 +869,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     borderRadius: 8,
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: 'transparent',
-    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
   },
   statusPillActive: {
     backgroundColor: '#FFFFFF',
+    borderWidth: 1,
     borderColor: '#BBF7D0',
-    shadowColor: '#16A34A',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3,
-    elevation: 2,
   },
   statusPillInactive: {
     backgroundColor: '#FFFFFF',
+    borderWidth: 1,
     borderColor: '#FECACA',
-    shadowColor: '#DC2626',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 3,
-    elevation: 2,
   },
   statusPillText: {
     fontSize: 13,
@@ -977,19 +893,22 @@ const styles = StyleSheet.create({
     color: '#B91C1C',
     fontWeight: '700',
   },
-
-  /* Sticky Footer */
   footerBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: Platform.OS === 'ios' ? 20 : 14,
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
+    borderTopColor: Colors.border,
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: Platform.OS === 'ios' ? 22 : 12,
+  },
+  footerInner: {
+    flexDirection: 'row',
+    gap: 10,
+    width: '100%',
+  },
+  footerInnerDesktop: {
+    maxWidth: 520,
+    alignSelf: 'center',
   },
   cancelBtn: {
     flex: 1,
@@ -998,7 +917,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
-    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
   },
   cancelBtnText: {
     fontSize: 14,
@@ -1006,18 +924,12 @@ const styles = StyleSheet.create({
     color: '#475569',
   },
   saveBtn: {
-    flex: 1,
+    flex: 1.4,
     height: 46,
     borderRadius: 12,
-    backgroundColor: '#2563EB',
+    backgroundColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#2563EB',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.22,
-    shadowRadius: 6,
-    elevation: 3,
-    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
   },
   saveBtnText: {
     fontSize: 14,

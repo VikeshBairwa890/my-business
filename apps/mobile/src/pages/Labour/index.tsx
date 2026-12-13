@@ -23,7 +23,6 @@ import { Snapshot, Row } from '../../types';
 import { money, workerSummary } from '../../finance';
 import { WorkerDetailPage } from './WorkerDetailPage';
 import { WorkerIdCardModal } from '../../components/workers/WorkerIdCardModal';
-import { useLanguage } from '../../i18n';
 
 export interface LabourPageProps {
   data: Snapshot;
@@ -93,7 +92,6 @@ export function LabourPage({
   refreshing,
   onRefresh,
 }: LabourPageProps) {
-  const { t, lang } = useLanguage();
   const [search, setSearch] = useState('');
   const [internalWorkerId, setInternalWorkerId] = useState<string | null>(null);
   const [idCardWorker, setIdCardWorker] = useState<Row | null>(null);
@@ -227,7 +225,7 @@ export function LabourPage({
   return (
     <View style={styles.pageWrapper}>
       <TopNavBar
-        title={t('labourTitle', 'Labour & Team')}
+        title="Labour & Team"
         userInitials={data.user.name}
         organizationName={data.organization.name}
         onOpenProfile={onOpenProfile}
@@ -243,7 +241,7 @@ export function LabourPage({
             ]}
             accessibilityLabel="Add new worker"
           >
-            <Text style={styles.navActionBtnText}>{t('addWorker', 'Add Worker')}</Text>
+            <Text style={styles.navActionBtnText}>Add Worker</Text>
           </Pressable>
         }
       />
@@ -265,36 +263,36 @@ export function LabourPage({
             const metricItems = [
               {
                 key: 'earned',
-                label: t('totalWagesEarned', 'Total Earned'),
+                label: 'Total Earned',
                 value: money(totalEarned),
-                foot: t('acrossAllTime', 'All time'),
+                foot: 'All time',
                 icon: 'cash-outline',
                 iconColor: '#1E40AF',
                 valueColor: '#0F172A',
               },
               {
                 key: 'pending',
-                label: t('pendingWages', 'Pending Wages'),
+                label: 'Pending Wages',
                 value: money(totalPendingWages),
-                foot: `${pendingCount} ${lang === 'hi' ? 'बाकी' : 'to pay'}`,
+                foot: `${pendingCount} to pay`,
                 icon: 'time-outline',
                 iconColor: '#D97706',
                 valueColor: totalPendingWages > 0 ? '#B45309' : '#0F172A',
               },
               {
                 key: 'advance',
-                label: t('workerAdvances', 'Advances'),
+                label: 'Advances',
                 value: money(totalAdvances),
-                foot: `${advanceCount} ${lang === 'hi' ? 'मजदूर' : 'workers'}`,
+                foot: `${advanceCount} workers`,
                 icon: 'arrow-forward-outline',
                 iconColor: '#2563EB',
                 valueColor: totalAdvances > 0 ? '#1D4ED8' : '#0F172A',
               },
               {
                 key: 'active',
-                label: t('activeWorkforce', 'Active Team'),
+                label: 'Active Team',
                 value: `${activeCount} / ${totalWorkers}`,
-                foot: `${Math.round((activeCount / (totalWorkers || 1)) * 100)}% ${lang === 'hi' ? 'सक्रिय' : 'active'}`,
+                foot: `${Math.round((activeCount / (totalWorkers || 1)) * 100)}% active`,
                 icon: 'people-outline',
                 iconColor: '#16A34A',
                 valueColor: '#15803D',
@@ -347,7 +345,7 @@ export function LabourPage({
             <SearchBar
               value={search}
               onChangeText={setSearch}
-              placeholder={t('searchWorkerPlaceholder', 'Search worker by name, skill (mason, helper) or phone…')}
+              placeholder="Search worker by name, skill (mason, helper) or phone…"
             />
           </View>
 
@@ -405,7 +403,7 @@ export function LabourPage({
                       accessibilityLabel={`ID card for ${w.name}`}
                     >
                       <AppIcon name="id-card" size={13} color="#475569" />
-                      <Text style={styles.idCardActionBtnText}>{lang === 'hi' ? 'कार्ड' : 'Card'}</Text>
+                      <Text style={styles.idCardActionBtnText}>Card</Text>
                     </Pressable>
 
                     <Pressable
@@ -417,7 +415,7 @@ export function LabourPage({
                       accessibilityLabel={`View details for ${w.name}`}
                     >
                       <AppIcon name="eye-outline" size={15} color="#2563EB" />
-                      <Text style={styles.viewActionBtnText}>{t('view', 'View')}</Text>
+                      <Text style={styles.viewActionBtnText}>View</Text>
                     </Pressable>
                   </View>
                 </View>
@@ -426,13 +424,13 @@ export function LabourPage({
 
             {filteredWorkers.length === 0 ? (
               <EmptyState
-                title={search ? t('noMatchingWorkers', 'No Matching Workers') : t('noWorkersAddedYet', 'No Workers Added Yet')}
+                title={search ? 'No Matching Workers' : 'No Workers Added Yet'}
                 description={
                   search
-                    ? (lang === 'hi' ? 'आपकी खोज के अनुसार कोई मजदूर नहीं मिला।' : 'No workers found matching your search term.')
-                    : (lang === 'hi' ? 'दैनिक हाजिरी और मजदूरी का हिसाब रखने के लिए मिस्त्री, हेल्पर और कारीगर जोड़ें।' : 'Add masons, helpers, and carpenters to track daily attendance and wages.')
+                    ? 'No workers found matching your search term.'
+                    : 'Add masons, helpers, and carpenters to track daily attendance and wages.'
                 }
-                actionTitle={search ? t('clearSearch', 'Clear Search') : t('addFirstWorker', '+ Add First Worker')}
+                actionTitle={search ? 'Clear Search' : 'Add First Worker'}
                 onAction={search ? () => setSearch('') : () => onOpenWorkerModal()}
               />
             ) : null}

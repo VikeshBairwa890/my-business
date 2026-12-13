@@ -393,7 +393,7 @@ export function DashboardPage({
       },
       {
         id: 'team',
-        label: 'Labour / Workers',
+        label: 'Add Worker',
         icon: 'people-outline',
         bg: '#FAE8FF',
         border: '#F0ABFC',
