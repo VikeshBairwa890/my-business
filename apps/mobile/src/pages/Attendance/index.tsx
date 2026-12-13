@@ -165,6 +165,7 @@ export function AttendancePage({
     {
       id: 'bulk',
       title: 'Bulk Attendance',
+      subtitle: '1 Site • Mark multiple workers at once',
       icon: 'people',
       iconColor: '#2563EB',
       iconBg: '#EFF6FF',
@@ -173,6 +174,7 @@ export function AttendancePage({
     {
       id: 'daily',
       title: 'Daily Attendance',
+      subtitle: 'All Sites • Day register, OT & Voice Mic',
       icon: 'time',
       iconColor: '#D97706',
       iconBg: '#FEF3C7',
@@ -181,6 +183,7 @@ export function AttendancePage({
     {
       id: 'monthly',
       title: 'Monthly Attendance',
+      subtitle: '1 Worker • Full month sheet & PDF slip',
       icon: 'calendar',
       iconColor: '#C2410C',
       iconBg: '#FFEDD5',
@@ -233,7 +236,10 @@ export function AttendancePage({
                     color={item.iconColor}
                   />
                 </View>
-                <Text style={styles.cardTitleText}>{item.title}</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.cardTitleText}>{item.title}</Text>
+                  <Text style={styles.cardSubtitleText}>{item.subtitle}</Text>
+                </View>
               </View>
 
               <AppIcon name="chevron-forward" size={16} color="#94A3B8" />
@@ -308,5 +314,11 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#0F172A',
     letterSpacing: -0.2,
+  },
+  cardSubtitleText: {
+    fontSize: 11.5,
+    fontWeight: '500',
+    color: '#64748B',
+    marginTop: 1,
   },
 });

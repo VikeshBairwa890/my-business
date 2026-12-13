@@ -168,8 +168,19 @@ export function DailyHaziriPage({
       });
     }
 
-    return filtered;
+    // Pending (unmarked) workers first so unmarked staff show at the top
+    return [...filtered].sort((a, b) => {
+      if (a.isMarked !== b.isMarked) return a.isMarked ? 1 : -1;
+      return String(a.worker.name || '').localeCompare(String(b.worker.name || ''));
+    });
   }, [activeWorkers, selectedDateRecords, query, data.sites]);
+
+  const summaryCounts = useMemo(() => {
+    const markedWorkerIds = new Set(selectedDateRecords.map((a) => a.worker_id));
+    const marked = activeWorkers.filter((w) => markedWorkerIds.has(w.id)).length;
+    const pending = Math.max(0, activeWorkers.length - marked);
+    return { marked, pending, total: activeWorkers.length };
+  }, [activeWorkers, selectedDateRecords]);
 
   const handlePrevDay = () => setSelectedDate((d) => shiftDate(d, -1));
   const handleNextDay = () => {
@@ -272,7 +283,28 @@ export function DailyHaziriPage({
             </Pressable>
           </View>
 
-          {/* 4. UNIFIED WORKER ATTENDANCE LIST (Sleek Compact Cards) */}
+          {/* 3. SUMMARY BAR */}
+          <View style={styles.summaryBar}>
+            <View style={styles.summaryBarLeft}>
+              {summaryCounts.pending > 0 ? (
+                <View style={styles.pendingCountPill}>
+                  <Text style={styles.pendingCountText}>
+                    {summaryCounts.pending} Pending
+                  </Text>
+                </View>
+              ) : summaryCounts.total > 0 ? (
+                <View style={styles.allMarkedPill}>
+                  <AppIcon name="checkmark-circle" size={12} color="#15803D" />
+                  <Text style={styles.allMarkedText}>All Marked</Text>
+                </View>
+              ) : null}
+              <Text style={styles.summaryCountMeta}>
+                {summaryCounts.marked}/{summaryCounts.total} marked
+              </Text>
+            </View>
+          </View>
+
+          {/* 4. UNIFIED WORKER ATTENDANCE LIST (Pending First + Site & OT Details) */}
           <View style={styles.workerList}>
             {workerList.length === 0 ? (
               <View style={styles.emptyBox}>
@@ -286,7 +318,10 @@ export function DailyHaziriPage({
                 const worker = item.worker;
                 const rec = item.record;
                 const otMins = rec ? Number(rec.overtime_minutes) || 0 : 0;
-                const workerInitials = (worker.name || 'W').slice(0, 2).toUpperCase();
+                const otHours = (otMins / 60).toFixed(1).replace(/\.0$/, '');
+                const siteName = rec
+                  ? data.sites.find((s) => s.id === rec.site_id)?.name
+                  : undefined;
 
                 return (
                   <Pressable
@@ -344,13 +379,26 @@ export function DailyHaziriPage({
                         <Text style={styles.workerName} numberOfLines={1}>
                           {worker.name}
                         </Text>
-                        {worker.skill ? (
-                          <View style={styles.workerSubRow}>
+                        <View style={styles.workerSubRow}>
+                          {worker.skill ? (
                             <Text style={styles.workerSkillText} numberOfLines={1}>
                               {worker.skill}
                             </Text>
-                          </View>
-                        ) : null}
+                          ) : null}
+                          {siteName ? (
+                            <View style={styles.siteTag}>
+                              <AppIcon name="business-outline" size={10} color="#0284C7" />
+                              <Text style={styles.metaSite} numberOfLines={1}>
+                                {siteName}
+                              </Text>
+                            </View>
+                          ) : null}
+                          {otMins > 0 ? (
+                            <View style={styles.otTag}>
+                              <Text style={styles.otTagText}>+{otHours}h OT</Text>
+                            </View>
+                          ) : null}
+                        </View>
                       </View>
                     </View>
 
@@ -702,13 +750,86 @@ const styles = StyleSheet.create({
   workerSubRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    marginTop: 2,
+    flexWrap: 'wrap',
+    gap: 5,
+    marginTop: 3,
   },
   workerSkillText: {
     fontSize: 11,
     color: '#64748B',
     fontWeight: '500',
+  },
+  siteTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: '#F0F9FF',
+    borderWidth: 1,
+    borderColor: '#BAE6FD',
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 5,
+  },
+  otTag: {
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 5,
+  },
+  otTagText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#B45309',
+  },
+  summaryBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 2,
+  },
+  summaryBarLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    flex: 1,
+    minWidth: 0,
+  },
+  pendingCountPill: {
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  pendingCountText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#B45309',
+  },
+  allMarkedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#DCFCE7',
+    borderWidth: 1,
+    borderColor: '#BBF7D0',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  allMarkedText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#15803D',
+  },
+  summaryCountMeta: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#64748B',
   },
   metaRow: {
     flexDirection: 'row',

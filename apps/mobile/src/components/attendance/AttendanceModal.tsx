@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -8,12 +8,12 @@ import {
   StyleSheet,
   ActivityIndicator,
   KeyboardAvoidingView,
+  Keyboard,
+  Modal,
   Platform,
   useWindowDimensions,
   Image,
 } from 'react-native';
-import { Picker } from '@react-native-picker/picker';
-import { Colors } from '../../theme/colors';
 import { AppIcon } from '../icons/AppIcon';
 import { WorkerDefaultAvatar } from '../icons/WorkerDefaultAvatar';
 import { TopNavBar } from '../common/TopNavBar';
@@ -26,21 +26,64 @@ export interface AttendanceModalProps {
   spec: FormSpec;
   data: Snapshot;
   busy: boolean;
-  error: string;
+  error?: string;
   onClose: () => void;
   onSave: (values: Record<string, string>) => void;
 }
+
+type StatusUnit = '1' | '0.5' | '0';
+type DropdownKind = 'WORKER' | 'SITE' | 'STATUS';
+
+interface AnchorRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+const STATUS_OPTIONS: Array<{
+  key: StatusUnit;
+  label: string;
+  icon: 'checkmark-circle' | 'time' | 'close-circle';
+  color: string;
+  bg: string;
+  border: string;
+}> = [
+  {
+    key: '1',
+    label: 'Present',
+    icon: 'checkmark-circle',
+    color: '#16A34A',
+    bg: '#F0FDF4',
+    border: '#BBF7D0',
+  },
+  {
+    key: '0.5',
+    label: 'Half Day',
+    icon: 'time',
+    color: '#D97706',
+    bg: '#FFFBEB',
+    border: '#FDE68A',
+  },
+  {
+    key: '0',
+    label: 'Absent',
+    icon: 'close-circle',
+    color: '#DC2626',
+    bg: '#FEF2F2',
+    border: '#FECACA',
+  },
+];
 
 export function AttendanceModal({
   spec,
   data,
   busy,
-  error,
   onClose,
   onSave,
 }: AttendanceModalProps) {
-  const { width } = useWindowDimensions();
-  const isDesktop = width > 768;
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const isDesktop = windowWidth > 768;
 
   const isCorrection = spec.title.toLowerCase().includes('correct');
   const isWorkerLocked = Boolean(
@@ -57,9 +100,7 @@ export function AttendanceModal({
     spec.initial.worker_id || data.workers.find((w) => w.active)?.id || ''
   );
   const [date, setDate] = useState<string>(spec.initial.date || today());
-  const [units, setUnits] = useState<'1' | '0.5' | '0'>(
-    (spec.initial.units as any) || '1'
-  );
+  const [units, setUnits] = useState<StatusUnit>((spec.initial.units as StatusUnit) || '1');
   const initialOtHours = useMemo(() => {
     const mins = Number(spec.initial.overtime_minutes || 0);
     return mins > 0 ? String(Math.round(mins / 60)) : '';
@@ -67,8 +108,119 @@ export function AttendanceModal({
   const [otHours, setOtHours] = useState<string>(initialOtHours);
   const [notes, setNotes] = useState<string>(spec.initial.notes || '');
 
+  // Dropdown & Calendar State
+  const [openDropdown, setOpenDropdown] = useState<DropdownKind | null>(null);
+  const [dropdownAnchor, setDropdownAnchor] = useState<AnchorRect | null>(null);
+  const [isCalendarOpen, setIsCalendarOpen] = useState(false);
+
+  const workerTriggerRef = useRef<View>(null);
+  const siteTriggerRef = useRef<View>(null);
+  const statusTriggerRef = useRef<View>(null);
+
+  // Keyboard awareness for Native & Mobile Web
+  const scrollRef = useRef<ScrollView>(null);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      (e) => {
+        const h = e.endCoordinates?.height;
+        setKeyboardHeight(h && h > 0 ? h : 280);
+      }
+    );
+    const hideSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => setKeyboardHeight(0)
+    );
+
+    let removeVpListener: (() => void) | undefined;
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.visualViewport) {
+      const onResize = () => {
+        const winH = window.innerHeight;
+        const vpH = window.visualViewport?.height || winH;
+        const diff = winH - vpH;
+        setKeyboardHeight(diff > 120 ? diff : 0);
+      };
+      window.visualViewport.addEventListener('resize', onResize);
+      removeVpListener = () => window.visualViewport?.removeEventListener('resize', onResize);
+    }
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+      removeVpListener?.();
+    };
+  }, []);
+
+  const scrollInputIntoView = (yOffset: number) => {
+    setTimeout(() => scrollRef.current?.scrollTo({ y: yOffset, animated: true }), 90);
+    setTimeout(() => scrollRef.current?.scrollTo({ y: yOffset, animated: true }), 260);
+  };
+
+  const openMenu = (kind: DropdownKind, ref: React.RefObject<View | null>) => {
+    Keyboard.dismiss();
+    if (openDropdown === kind) {
+      setOpenDropdown(null);
+      return;
+    }
+    const node = ref.current;
+    if (node && typeof node.measureInWindow === 'function') {
+      node.measureInWindow((x, y, width, height) => {
+        if (width > 0) {
+          setDropdownAnchor({ x, y, width, height });
+        } else {
+          setDropdownAnchor({
+            x: 16,
+            y: Math.round(windowHeight * 0.3),
+            width: Math.min(windowWidth - 32, 520),
+            height: 46,
+          });
+        }
+        setOpenDropdown(kind);
+      });
+    } else {
+      setDropdownAnchor({
+        x: 16,
+        y: Math.round(windowHeight * 0.3),
+        width: Math.min(windowWidth - 32, 520),
+        height: 46,
+      });
+      setOpenDropdown(kind);
+    }
+  };
+
+  const menuPositionStyle = useMemo(() => {
+    if (!dropdownAnchor) return {};
+    const maxMenuH = 220;
+    const minW = openDropdown === 'STATUS' ? 165 : openDropdown === 'WORKER' ? 220 : dropdownAnchor.width;
+    const menuWidth = Math.min(windowWidth - 16, Math.max(dropdownAnchor.width, minW));
+    const spaceBelow = windowHeight - (dropdownAnchor.y + dropdownAnchor.height);
+    const openUpward = spaceBelow < maxMenuH + 16 && dropdownAnchor.y > spaceBelow;
+    const preferredLeft =
+      dropdownAnchor.x + menuWidth <= windowWidth - 8
+        ? dropdownAnchor.x
+        : dropdownAnchor.x + dropdownAnchor.width - menuWidth;
+    const left = Math.max(8, Math.min(preferredLeft, windowWidth - menuWidth - 8));
+    if (openUpward) {
+      return {
+        position: 'absolute' as const,
+        bottom: Math.max(12, windowHeight - dropdownAnchor.y + 4),
+        left,
+        width: menuWidth,
+        maxHeight: Math.min(maxMenuH, Math.max(120, dropdownAnchor.y - 16)),
+      };
+    }
+    return {
+      position: 'absolute' as const,
+      top: dropdownAnchor.y + dropdownAnchor.height + 4,
+      left,
+      width: menuWidth,
+      maxHeight: Math.min(maxMenuH, Math.max(120, spaceBelow - 16)),
+    };
+  }, [dropdownAnchor, openDropdown, windowHeight, windowWidth]);
+
   const handleOtHoursChange = (text: string) => {
-    // Only whole integer hours allowed: no dots (.), no decimals, only digits 0-9
     const digitsOnly = text.replace(/[^0-9]/g, '');
     if (!digitsOnly) {
       setOtHours('');
@@ -83,9 +235,10 @@ export function AttendanceModal({
     setOtHours(String(val));
   };
 
-  // Modals & validation state
-  const [isCalendarOpen, setIsCalendarOpen] = useState(false);
-  const [localError, setLocalError] = useState('');
+  const activeWorkers = useMemo(
+    () => (data.workers || []).filter((w) => w.active),
+    [data.workers]
+  );
 
   const selectedSite = useMemo(
     () => data.sites.find((s) => s.id === siteId) || data.sites[0],
@@ -94,6 +247,10 @@ export function AttendanceModal({
   const selectedWorker = useMemo(
     () => data.workers.find((w) => w.id === workerId) || data.workers[0],
     [data.workers, workerId]
+  );
+  const selectedStatusObj = useMemo(
+    () => STATUS_OPTIONS.find((opt) => opt.key === units) || STATUS_OPTIONS[0],
+    [units]
   );
 
   // Check if attendance already exists for this worker on this date
@@ -109,42 +266,21 @@ export function AttendanceModal({
     );
   }, [data.attendance, workerId, date]);
 
-  // When workerId or date changes, pre-fill form with existing attendance values
   useEffect(() => {
     if (existingAttendance) {
       const u = Number(existingAttendance.units);
       setUnits(u === 1 ? '1' : u === 0.5 ? '0.5' : '0');
       const otMins = Number(existingAttendance.overtime_minutes || 0);
       setOtHours(otMins > 0 ? String(Math.round(otMins / 60)) : '');
-      if (existingAttendance.notes) {
-        setNotes(existingAttendance.notes);
+      if (existingAttendance.site_id) {
+        setSiteId(existingAttendance.site_id);
       }
+      setNotes(existingAttendance.notes || '');
+    } else {
+      setNotes('');
+      setOtHours('');
     }
   }, [existingAttendance]);
-
-  const existingStatusInfo = useMemo(() => {
-    if (!existingAttendance) return null;
-    const u = Number(existingAttendance.units);
-    const label =
-      u === 1
-        ? 'उपस्थित (Present)'
-        : u === 0.5
-          ? 'हाफ डे (Half Day)'
-          : 'अनुपस्थित (Absent)';
-    const siteObj = data.sites.find((s) => s.id === existingAttendance.site_id);
-    const siteName = siteObj?.name || 'Site';
-    const otMins = Number(existingAttendance.overtime_minutes || 0);
-    const otText = otMins > 0 ? ` • +${Math.round(otMins / 60)}h OT` : '';
-    const isSameSite = existingAttendance.site_id === siteId;
-    return {
-      units: u,
-      label,
-      siteName,
-      otText,
-      isSameSite,
-      date: String(existingAttendance.date).slice(0, 10),
-    };
-  }, [existingAttendance, data.sites, siteId]);
 
   const formattedDate = useMemo(() => {
     if (!date) return 'Select Date';
@@ -161,7 +297,7 @@ export function AttendanceModal({
   }, [date]);
 
   const handleSave = () => {
-    setLocalError('');
+    if (busy) return;
     if (!siteId) {
       showToast('Please select a work site', 'e');
       return;
@@ -171,7 +307,7 @@ export function AttendanceModal({
       return;
     }
     if (!date) {
-      showToast('Please pick a date', 'e');
+      showToast('Please select a date', 'e');
       return;
     }
     if (String(date).slice(0, 10) > today()) {
@@ -179,14 +315,13 @@ export function AttendanceModal({
       return;
     }
     if (isCorrection && !notes.trim()) {
-      showToast('Please enter a reason for updating attendance', 'e');
+      showToast('Please enter a remark for updating attendance', 'e');
       return;
     }
 
-    const parsedOtHours = parseInt(otHours, 10) || 0;
+    const parsedOtHours = units === '0' ? 0 : parseInt(otHours, 10) || 0;
     const parsedOtMinutes = parsedOtHours * 60;
 
-    // Check if worker already has identical attendance saved on this site for this date
     if (existingAttendance && existingAttendance.site_id === siteId) {
       const existingUnits = Number(existingAttendance.units);
       const existingOtMins = Number(existingAttendance.overtime_minutes || 0);
@@ -200,22 +335,23 @@ export function AttendanceModal({
         existingNotes === currentNotes &&
         !isCorrection
       ) {
-        showToast('⚠️ Attendance is already marked for this worker today', 'w');
+        showToast('Attendance is already marked with these details', 'w');
         return;
       }
     }
 
-    // Check if worker is marked on a different site and total exceeds 1.5
     if (existingAttendance && existingAttendance.site_id !== siteId) {
       const existingUnits = Number(existingAttendance.units);
       const currentUnits = units === '1' ? 1 : units === '0.5' ? 0.5 : 0;
       if (existingUnits + currentUnits > 1.5) {
-        const otherSiteName = data.sites.find((s) => s.id === existingAttendance.site_id)?.name || 'another site';
-        showToast(`⚠️ This worker is already marked on ${otherSiteName} today`, 'w');
+        const otherSiteName =
+          data.sites.find((s) => s.id === existingAttendance.site_id)?.name || 'another site';
+        showToast(`Worker is already marked on ${otherSiteName} on this date`, 'w');
         return;
       }
     }
 
+    Keyboard.dismiss();
     onSave({
       site_id: siteId,
       worker_id: workerId,
@@ -226,35 +362,29 @@ export function AttendanceModal({
     });
   };
 
-  const displayError = localError || error;
-
   return (
     <View style={styles.pageRoot}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        {/* 1. STANDARD PAGE TOP NAVBAR */}
+        {/* Minimal Standard Header */}
         <TopNavBar
           title={isCorrection || existingAttendance ? 'Update Attendance' : 'Mark Attendance'}
           onBack={() => !busy && onClose()}
         />
 
-        {/* Error Banner */}
-        {displayError ? (
-          <View style={styles.errorBanner}>
-            <AppIcon name="alert-circle" size={15} color={Colors.danger} />
-            <Text style={styles.errorBannerText}>{displayError}</Text>
-          </View>
-        ) : null}
-
-        {/* 2. CLEAN, SPACIOUS FORM BODY */}
         <ScrollView
+          ref={scrollRef}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={[styles.scrollBody, isDesktop && styles.scrollBodyDesktop]}
+          contentContainerStyle={[
+            styles.scrollBody,
+            isDesktop && styles.scrollBodyDesktop,
+            keyboardHeight > 0 && { paddingBottom: keyboardHeight + 90 },
+          ]}
           showsVerticalScrollIndicator={false}
         >
-          {/* Worker Info Card */}
+          {/* 1. WORKER NAME & PROFILE CARD */}
           <View style={styles.workerCard}>
             <View style={styles.workerAvatarOuter}>
               <View
@@ -272,7 +402,7 @@ export function AttendanceModal({
                     resizeMode="cover"
                   />
                 ) : (
-                  <WorkerDefaultAvatar size={40} />
+                  <WorkerDefaultAvatar size={42} />
                 )}
               </View>
               {selectedWorker ? (
@@ -299,190 +429,155 @@ export function AttendanceModal({
             </View>
 
             {!isWorkerLocked ? (
-              <View style={styles.switchWrap}>
-                <View style={styles.switchBtn}>
-                  <Text style={styles.switchBtnText}>Change</Text>
-                  <AppIcon name="chevron-down" size={13} color="#2563EB" />
-                </View>
-                <Picker
-                  mode="dropdown"
-                  selectedValue={workerId}
-                  onValueChange={(val: any) => setWorkerId(String(val))}
-                  style={styles.hiddenPicker}
-                  dropdownIconColor="transparent"
+              <View ref={workerTriggerRef} collapsable={false}>
+                <Pressable
+                  onPress={() => openMenu('WORKER', workerTriggerRef)}
+                  style={styles.switchBtn}
                 >
-                  {data.workers.filter((w) => w.active).map((w) => (
-                    <Picker.Item
-                      key={w.id}
-                      label={w.skill ? `${w.name} (${w.skill})` : w.name}
-                      value={w.id}
-                    />
-                  ))}
-                </Picker>
+                  <Text style={styles.switchBtnText}>Change</Text>
+                  <AppIcon
+                    name={openDropdown === 'WORKER' ? 'chevron-up' : 'chevron-down'}
+                    size={13}
+                    color="#2563EB"
+                  />
+                </Pressable>
               </View>
             ) : null}
           </View>
 
-          {/* Site & Date Row */}
-          <View style={styles.row2Col}>
-            <View style={[styles.selectCard, { flex: 1.1 }]}>
-              <AppIcon name="business-outline" size={16} color="#2563EB" />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={styles.fieldMiniLabel}>Work Site</Text>
-                <Text style={styles.fieldMainVal} numberOfLines={1}>
-                  {selectedSite?.name || 'Select Site'}
-                </Text>
-              </View>
-              <AppIcon name="chevron-down" size={14} color="#94A3B8" />
-              <Picker
-                mode="dropdown"
-                selectedValue={siteId}
-                onValueChange={(val: any) => setSiteId(String(val))}
-                style={styles.hiddenPicker}
-                dropdownIconColor="transparent"
-              >
-                {data.sites.map((s) => (
-                  <Picker.Item key={s.id} label={s.name} value={s.id} />
-                ))}
-              </Picker>
-            </View>
-
-            <Pressable
-              onPress={() => setIsCalendarOpen(true)}
-              style={({ pressed }) => [
-                styles.selectCard,
-                { flex: 0.9 },
-                pressed && { opacity: 0.8 },
-              ]}
-            >
-              <AppIcon name="calendar-outline" size={16} color="#2563EB" />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={styles.fieldMiniLabel}>Date</Text>
-                <Text style={styles.fieldMainVal} numberOfLines={1}>
-                  {formattedDate}
-                </Text>
-              </View>
-            </Pressable>
-          </View>
-
-          {/* Attendance Status — Clean 3 Options */}
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Attendance Status</Text>
-
-            <View style={styles.statusRow}>
-              <Pressable
-                onPress={() => setUnits('1')}
-                style={({ pressed }) => [
-                  styles.statusBox,
-                  units === '1' && styles.statusBoxPresent,
-                  pressed && { opacity: 0.85 },
-                ]}
-              >
-                <AppIcon
-                  name={units === '1' ? 'checkmark-circle' : 'ellipse-outline'}
-                  size={16}
-                  color={units === '1' ? '#16A34A' : '#94A3B8'}
-                />
-                <Text
+          {/* 2. FORM CARD: FULL ROW SITE + (DATE & STATUS ROW) + OVERTIME + REMARKS */}
+          <View style={styles.formCard}>
+            {/* Full Row Work Site Selector */}
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>Work Site *</Text>
+              <View ref={siteTriggerRef} collapsable={false}>
+                <Pressable
+                  onPress={() => openMenu('SITE', siteTriggerRef)}
                   style={[
-                    styles.statusName,
-                    units === '1' && styles.statusNamePresent,
+                    styles.inputBox,
+                    openDropdown === 'SITE' && styles.inputBoxActive,
                   ]}
                 >
-                  Present
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => setUnits('0.5')}
-                style={({ pressed }) => [
-                  styles.statusBox,
-                  units === '0.5' && styles.statusBoxHalf,
-                  pressed && { opacity: 0.85 },
-                ]}
-              >
-                <AppIcon
-                  name={units === '0.5' ? 'time' : 'ellipse-outline'}
-                  size={16}
-                  color={units === '0.5' ? '#D97706' : '#94A3B8'}
-                />
-                <Text
-                  style={[
-                    styles.statusName,
-                    units === '0.5' && styles.statusNameHalf,
-                  ]}
-                >
-                  Half Day
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => setUnits('0')}
-                style={({ pressed }) => [
-                  styles.statusBox,
-                  units === '0' && styles.statusBoxAbsent,
-                  pressed && { opacity: 0.85 },
-                ]}
-              >
-                <AppIcon
-                  name={units === '0' ? 'close-circle' : 'ellipse-outline'}
-                  size={16}
-                  color={units === '0' ? '#DC2626' : '#94A3B8'}
-                />
-                <Text
-                  style={[
-                    styles.statusName,
-                    units === '0' && styles.statusNameAbsent,
-                  ]}
-                >
-                  Absent
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-
-          {/* Overtime (Hours) Card */}
-          <View style={styles.card}>
-            <View style={styles.cardHeaderRow}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <AppIcon name="time-outline" size={16} color="#D97706" />
-                <Text style={styles.cardTitle}>Overtime (Hours)</Text>
+                  <AppIcon name="business-outline" size={17} color="#2563EB" />
+                  <Text
+                    style={[
+                      styles.dropdownText,
+                      !selectedSite && styles.placeholderText,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {selectedSite?.name || 'Select work site'}
+                  </Text>
+                  <AppIcon
+                    name={openDropdown === 'SITE' ? 'chevron-up' : 'chevron-down'}
+                    size={16}
+                    color="#64748B"
+                  />
+                </Pressable>
               </View>
             </View>
 
-            <View style={styles.otInputRow}>
-              <TextInput
-                value={otHours}
-                onChangeText={handleOtHoursChange}
-                placeholder="0"
-                keyboardType="number-pad"
-                placeholderTextColor="#94A3B8"
-                style={styles.otInput}
-              />
-              <Text style={styles.otUnitText}>Hours</Text>
-            </View>
-          </View>
+            {/* Date & Status Single Row */}
+            <View style={styles.twoColRow}>
+              <View style={[styles.fieldGroup, styles.halfCol]}>
+                <Text style={styles.fieldLabel}>Date *</Text>
+                <Pressable
+                  onPress={() => setIsCalendarOpen(true)}
+                  style={styles.inputBox}
+                >
+                  <AppIcon name="calendar-outline" size={16} color="#2563EB" />
+                  <Text style={styles.dropdownText} numberOfLines={1}>
+                    {formattedDate}
+                  </Text>
+                </Pressable>
+              </View>
 
-          {/* Reason / Note Card */}
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>
-              {isCorrection ? 'Correction Reason *' : 'Note (Optional)'}
-            </Text>
-            <TextInput
-              value={notes}
-              onChangeText={setNotes}
-              placeholder={
-                isCorrection
-                  ? 'Why are you updating this attendance?'
-                  : 'Add any note if needed...'
-              }
-              placeholderTextColor="#94A3B8"
-              style={styles.notesInput}
-            />
+              <View style={[styles.fieldGroup, styles.halfCol]}>
+                <Text style={styles.fieldLabel}>Status *</Text>
+                <View ref={statusTriggerRef} collapsable={false}>
+                  <Pressable
+                    onPress={() => openMenu('STATUS', statusTriggerRef)}
+                    style={[
+                      styles.inputBox,
+                      {
+                        backgroundColor: selectedStatusObj.bg,
+                        borderColor: selectedStatusObj.border,
+                      },
+                    ]}
+                  >
+                    <AppIcon
+                      name={selectedStatusObj.icon}
+                      size={16}
+                      color={selectedStatusObj.color}
+                    />
+                    <Text
+                      style={[
+                        styles.dropdownText,
+                        { color: selectedStatusObj.color, fontWeight: '700' },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {selectedStatusObj.label}
+                    </Text>
+                    <AppIcon
+                      name={openDropdown === 'STATUS' ? 'chevron-up' : 'chevron-down'}
+                      size={15}
+                      color={selectedStatusObj.color}
+                    />
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+
+            {/* Overtime (Hours) */}
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>Overtime (Hours)</Text>
+              <View
+                style={[
+                  styles.inputBox,
+                  units === '0' && styles.inputBoxDisabled,
+                ]}
+              >
+                <AppIcon name="time-outline" size={17} color="#D97706" />
+                <TextInput
+                  value={units === '0' ? '0' : otHours}
+                  onChangeText={handleOtHoursChange}
+                  onFocus={() => scrollInputIntoView(180)}
+                  editable={units !== '0'}
+                  placeholder="0"
+                  keyboardType="number-pad"
+                  placeholderTextColor="#94A3B8"
+                  style={styles.textInput}
+                />
+                <Text style={styles.otUnitText}>Hrs</Text>
+              </View>
+            </View>
+
+            {/* Remarks / Note */}
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>
+                {isCorrection ? 'Remarks (Required) *' : 'Remarks'}
+              </Text>
+              <View style={styles.inputBox}>
+                <AppIcon name="chatbox-ellipses-outline" size={16} color="#64748B" />
+                <TextInput
+                  value={notes}
+                  onChangeText={setNotes}
+                  onFocus={() => scrollInputIntoView(260)}
+                  placeholder={
+                    isCorrection
+                      ? 'Reason for updating attendance...'
+                      : 'Add remark if any (optional)...'
+                  }
+                  placeholderTextColor="#94A3B8"
+                  style={styles.textInput}
+                />
+              </View>
+            </View>
           </View>
         </ScrollView>
 
-        {/* 3. CLEAN STICKY FOOTER */}
+        {/* Sticky Equal-Width Footer */}
         <View style={styles.footer}>
           <View style={styles.footerBtns}>
             <Pressable
@@ -516,6 +611,161 @@ export function AttendanceModal({
         </View>
       </KeyboardAvoidingView>
 
+      {/* Floating Dropdown Overlay Modal */}
+      <Modal
+        transparent
+        visible={openDropdown !== null}
+        animationType="none"
+        onRequestClose={() => setOpenDropdown(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setOpenDropdown(null)}
+          />
+          <View style={[styles.floatingDropdownCard, menuPositionStyle]}>
+            {openDropdown === 'SITE' && (
+              data.sites.length === 0 ? (
+                <Text style={styles.dropdownEmptyText}>No sites available.</Text>
+              ) : (
+                <ScrollView
+                  style={styles.dropdownScroll}
+                  nestedScrollEnabled
+                  keyboardShouldPersistTaps="handled"
+                >
+                  {data.sites.map((s) => {
+                    const selected = s.id === siteId;
+                    return (
+                      <Pressable
+                        key={s.id}
+                        onPress={() => {
+                          setSiteId(String(s.id));
+                          setOpenDropdown(null);
+                        }}
+                        style={[
+                          styles.dropdownItem,
+                          selected && styles.dropdownItemSelected,
+                        ]}
+                      >
+                        <View style={styles.dropdownItemLeft}>
+                          <AppIcon
+                            name="business-outline"
+                            size={15}
+                            color={selected ? '#1D4ED8' : '#64748B'}
+                          />
+                          <View style={{ flex: 1 }}>
+                            <Text
+                              style={[
+                                styles.dropdownItemText,
+                                selected && styles.dropdownItemTextSelected,
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {s.name}
+                            </Text>
+                            {s.address ? (
+                              <Text style={styles.dropdownItemSub} numberOfLines={1}>
+                                {s.address}
+                              </Text>
+                            ) : null}
+                          </View>
+                        </View>
+                        {selected && <AppIcon name="checkmark" size={16} color="#1D4ED8" />}
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              )
+            )}
+
+            {openDropdown === 'WORKER' && (
+              <ScrollView
+                style={styles.dropdownScroll}
+                nestedScrollEnabled
+                keyboardShouldPersistTaps="handled"
+              >
+                {activeWorkers.map((w) => {
+                  const selected = w.id === workerId;
+                  return (
+                    <Pressable
+                      key={w.id}
+                      onPress={() => {
+                        setWorkerId(String(w.id));
+                        setOpenDropdown(null);
+                      }}
+                      style={[
+                        styles.dropdownItem,
+                        selected && styles.dropdownItemSelected,
+                      ]}
+                    >
+                      <View style={styles.dropdownItemLeft}>
+                        <AppIcon
+                          name="person-outline"
+                          size={15}
+                          color={selected ? '#1D4ED8' : '#64748B'}
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            style={[
+                              styles.dropdownItemText,
+                              selected && styles.dropdownItemTextSelected,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {w.name}
+                          </Text>
+                          {w.skill ? (
+                            <Text style={styles.dropdownItemSub} numberOfLines={1}>
+                              {w.skill}
+                            </Text>
+                          ) : null}
+                        </View>
+                      </View>
+                      {selected && <AppIcon name="checkmark" size={16} color="#1D4ED8" />}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            )}
+
+            {openDropdown === 'STATUS' && (
+              <View>
+                {STATUS_OPTIONS.map((opt, idx) => {
+                  const selected = units === opt.key;
+                  return (
+                    <Pressable
+                      key={opt.key}
+                      onPress={() => {
+                        setUnits(opt.key);
+                        setOpenDropdown(null);
+                      }}
+                      style={[
+                        styles.dropdownItem,
+                        idx === STATUS_OPTIONS.length - 1 && { borderBottomWidth: 0 },
+                        selected && { backgroundColor: opt.bg },
+                      ]}
+                    >
+                      <View style={styles.dropdownItemLeft}>
+                        <AppIcon name={opt.icon} size={16} color={opt.color} />
+                        <Text
+                          style={[
+                            styles.dropdownItemText,
+                            selected && { color: opt.color, fontWeight: '800' },
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                      </View>
+                      {selected && <AppIcon name="checkmark" size={16} color={opt.color} />}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
+
       {/* Calendar Picker Modal */}
       {isCalendarOpen && (
         <CalendarPickerModal
@@ -531,6 +781,7 @@ export function AttendanceModal({
               }
               setDate(newDate);
             }
+            setIsCalendarOpen(false);
           }}
           onClose={() => setIsCalendarOpen(false)}
         />
@@ -544,131 +795,43 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#F8FAFC',
   },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-  },
-  modalOverlayDesktop: {
-    backgroundColor: 'rgba(15, 23, 42, 0.55)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  modalCard: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-    width: '100%',
-  },
-  modalCardDesktop: {
-    maxWidth: 460,
-    width: '100%',
-    maxHeight: '90%',
-    borderRadius: 20,
-    overflow: 'hidden',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.16,
-    shadowRadius: 24,
-    elevation: 12,
-  },
-  header: {
-    height: 54,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-start',
-    gap: 10,
-    paddingHorizontal: 12,
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-  },
-  backBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...(Platform.OS === 'web' ? { cursor: 'pointer', outlineStyle: 'none' as any } : {}),
-  },
-  headerTitle: {
-    flex: 1,
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  closeBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: '#F1F5F9',
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...(Platform.OS === 'web' ? { cursor: 'pointer', outlineStyle: 'none' as any } : {}),
-  },
-  errorBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#FEF2F2',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#FECACA',
-  },
-  errorBannerText: {
-    fontSize: 12,
-    color: Colors.danger,
-    fontWeight: '600',
-    flex: 1,
-  },
   scrollBody: {
-    padding: 16,
+    padding: 14,
     gap: 12,
-    paddingBottom: 24,
+    paddingBottom: 28,
   },
   scrollBodyDesktop: {
-    maxWidth: 560,
-    width: '100%',
+    maxWidth: 640,
     alignSelf: 'center',
+    width: '100%',
     paddingVertical: 18,
   },
 
-  /* Worker Strip */
+  /* Worker Profile Header Card */
   workerCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
-    padding: 12,
+    padding: 14,
     borderWidth: 1,
     borderColor: '#E2E8F0',
+    gap: 12,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 1,
   },
   workerAvatarOuter: {
     position: 'relative',
-    width: 40,
-    height: 40,
-  },
-  workerStatusDot: {
-    position: 'absolute',
-    bottom: -1,
-    right: -1,
-    width: 11,
-    height: 11,
-    borderRadius: 5.5,
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
-  },
-  workerStatusDotActive: {
-    backgroundColor: '#10B981',
-  },
-  workerStatusDotInactive: {
-    backgroundColor: '#94A3B8',
+    width: 44,
+    height: 44,
   },
   workerAvatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -682,49 +845,48 @@ const styles = StyleSheet.create({
     backgroundColor: '#F3F4F6',
   },
   workerAvatarImg: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
   },
-  workerAvatarText: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#2563EB',
+  workerStatusDot: {
+    position: 'absolute',
+    bottom: -1,
+    right: -1,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+  },
+  workerStatusDotActive: {
+    backgroundColor: '#10B981',
+  },
+  workerStatusDotInactive: {
+    backgroundColor: '#94A3B8',
   },
   workerName: {
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: 16,
+    fontWeight: '800',
     color: '#0F172A',
   },
   workerSkill: {
-    fontSize: 12,
+    fontSize: 12.5,
+    fontWeight: '500',
     color: '#64748B',
-    marginTop: 1,
-  },
-  ratePill: {
-    backgroundColor: '#F0FDF4',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#BBF7D0',
-  },
-  ratePillText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#15803D',
-  },
-  switchWrap: {
-    position: 'relative',
+    marginTop: 2,
   },
   switchBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
+    gap: 4,
     backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 8,
+    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
   },
   switchBtnText: {
     fontSize: 12,
@@ -732,236 +894,141 @@ const styles = StyleSheet.create({
     color: '#2563EB',
   },
 
-  /* Site & Date Row */
-  row2Col: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  selectCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    height: 52,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    position: 'relative',
-  },
-  fieldMiniLabel: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: '#64748B',
-  },
-  fieldMainVal: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#0F172A',
-    marginTop: 1,
-  },
-
-  /* Clean White Card */
-  card: {
+  /* Form Card */
+  formCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
     padding: 14,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    gap: 10,
+    gap: 12,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 1,
   },
-  cardHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  fieldGroup: {
+    gap: 6,
   },
-  cardTitle: {
-    fontSize: 13,
+  fieldLabel: {
+    fontSize: 12,
     fontWeight: '700',
     color: '#334155',
   },
-
-  /* Attendance Status */
-  statusRow: {
+  twoColRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 10,
+    width: '100%',
   },
-  statusBox: {
+  halfCol: {
     flex: 1,
+    minWidth: 0,
+  },
+  inputBox: {
     height: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 8,
-    borderRadius: 10,
     backgroundColor: '#F8FAFC',
     borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    gap: 5,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 11,
+    gap: 8,
     ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
   },
-  statusBoxPresent: {
-    backgroundColor: '#F0FDF4',
-    borderColor: '#16A34A',
+  inputBoxActive: {
+    borderColor: '#2563EB',
+    backgroundColor: '#FFFFFF',
   },
-  statusBoxHalf: {
-    backgroundColor: '#FFFBEB',
-    borderColor: '#D97706',
+  inputBoxDisabled: {
+    opacity: 0.6,
+    backgroundColor: '#F1F5F9',
   },
-  statusBoxAbsent: {
-    backgroundColor: '#FEF2F2',
-    borderColor: '#DC2626',
+  dropdownText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: '#0F172A',
   },
-  statusName: {
+  placeholderText: {
+    color: '#94A3B8',
+    fontWeight: '500',
+  },
+  textInput: {
+    flex: 1,
+    height: 40,
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#0F172A',
+    padding: 0,
+    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : {}),
+  },
+  otUnitText: {
     fontSize: 13,
-    fontWeight: '700',
-    color: '#475569',
-  },
-  statusNamePresent: {
-    color: '#15803D',
-  },
-  statusNameHalf: {
-    color: '#B45309',
-  },
-  statusNameAbsent: {
-    color: '#B91C1C',
-  },
-  statusAmount: {
-    fontSize: 12,
     fontWeight: '700',
     color: '#64748B',
   },
 
-  /* Overtime */
-  addOtBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    height: 44,
+  /* Floating Dropdown Modal */
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.14)',
+  },
+  floatingDropdownCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 12,
     borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: '#93C5FD',
-    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
+    borderColor: '#CBD5E1',
+    overflow: 'hidden',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.16,
+    shadowRadius: 16,
+    elevation: 10,
   },
-  addOtBtnText: {
+  dropdownScroll: {
+    maxHeight: 216,
+  },
+  dropdownEmptyText: {
+    padding: 14,
     fontSize: 13,
-    fontWeight: '700',
-    color: '#2563EB',
+    color: '#64748B',
+    textAlign: 'center',
   },
-  removeOtBtn: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: '#F1F5F9',
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
-  },
-  customTimeBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#EFF6FF',
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 7,
-    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
-  },
-  customTimeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#2563EB',
-  },
-  otStepperRow: {
+  dropdownItem: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#F8FAFC',
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  stepBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
-  },
-  stepBtnDisabled: {
-    backgroundColor: '#F8FAFC',
-    borderColor: '#E2E8F0',
-  },
-  stepBtnPlus: {
-    backgroundColor: '#EFF6FF',
-    borderColor: '#BFDBFE',
-  },
-  otCenter: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  otDurationVal: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#64748B',
-  },
-  otDurationValActive: {
-    color: '#0F172A',
-    fontWeight: '800',
-  },
-  otEarnedVal: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#16A34A',
-    marginTop: 1,
-  },
-  quickRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  quickChip: {
-    flex: 1,
-    paddingVertical: 7,
-    borderRadius: 8,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    alignItems: 'center',
-    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
-  },
-  quickChipActive: {
-    backgroundColor: '#EFF6FF',
-    borderColor: '#2563EB',
-  },
-  quickChipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#475569',
-  },
-  quickChipTextActive: {
-    color: '#2563EB',
-    fontWeight: '700',
-  },
-
-  /* Notes */
-  notesInput: {
-    height: 44,
-    backgroundColor: '#F8FAFC',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
     paddingHorizontal: 12,
-    fontSize: 13,
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    gap: 8,
+    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
+  },
+  dropdownItemSelected: {
+    backgroundColor: '#EFF6FF',
+  },
+  dropdownItemLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    minWidth: 0,
+  },
+  dropdownItemText: {
+    fontSize: 13.5,
+    fontWeight: '700',
     color: '#0F172A',
+  },
+  dropdownItemTextSelected: {
+    color: '#1D4ED8',
+  },
+  dropdownItemSub: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 1,
   },
 
   /* Sticky Footer */
@@ -972,14 +1039,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 10,
     paddingBottom: Platform.OS === 'ios' ? 20 : 14,
-    gap: 10,
   },
   footerBtns: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
+    gap: 10,
+    maxWidth: 640,
     width: '100%',
+    alignSelf: 'center',
   },
   cancelBtn: {
     flex: 1,
@@ -1013,73 +1080,5 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: '#FFFFFF',
-  },
-  otInputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    paddingHorizontal: 12,
-    height: 44,
-  },
-  otInput: {
-    flex: 1,
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#0F172A',
-    paddingVertical: 0,
-  },
-  otUnitText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#64748B',
-  },
-  hiddenPicker: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    width: '100%',
-    height: '100%',
-    opacity: 0,
-    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
-  },
-  alreadyMarkedBanner: {
-    backgroundColor: '#FEF3C7',
-    borderWidth: 1,
-    borderColor: '#FCD34D',
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 14,
-    gap: 4,
-  },
-  alreadyMarkedBannerOtherSite: {
-    backgroundColor: '#FEE2E2',
-    borderColor: '#FCA5A5',
-  },
-  alreadyMarkedHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  alreadyMarkedTitle: {
-    fontSize: 13.5,
-    fontWeight: '700',
-    color: '#92400E',
-  },
-  alreadyMarkedTitleOtherSite: {
-    color: '#B91C1C',
-  },
-  alreadyMarkedDesc: {
-    fontSize: 12.5,
-    color: '#B45309',
-    lineHeight: 18,
-    marginTop: 2,
-  },
-  alreadyMarkedDescOtherSite: {
-    color: '#991B1B',
   },
 });
