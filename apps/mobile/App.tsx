@@ -62,6 +62,7 @@ import { FormSpec, Row, Snapshot } from './src/types';
 import { LanguageProvider, useLanguage } from './src/i18n';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { ToastProvider, showToast } from './src/context/ToastContext';
+import { LoaderProvider, setGlobalLoading } from './src/context/LoaderContext';
 import { AppLoader } from './src/components/common/AppLoader';
 
 function MainApp() {
@@ -269,7 +270,7 @@ function MainApp() {
     if (!silent) setRefreshing(true);
     const startSeq = mutationSeqRef.current;
     try {
-      const snap = await request('/snapshot', t);
+      const snap = await request('/snapshot', t, undefined, { silent: Boolean(silent || !data) });
       // Never overwrite newer optimistic edits if a mutation occurred while /snapshot was in-flight
       if (mutationSeqRef.current === startSeq) {
         setData(snap);
@@ -425,9 +426,8 @@ function MainApp() {
   }
 
   async function handleSaveForm(values: Record<string, string>) {
-    if (!form) return;
+    if (!form || busy) return;
     const currentForm = form;
-    const prevSnapshot = data;
     const transformedData = currentForm.transform(values);
     const clientEntityId = currentForm.entity_id || commandKey();
     const requestKey = commandKey();
@@ -458,195 +458,161 @@ function MainApp() {
     } else if (currentForm.action === 'site.update') {
       successMsg = lang === 'hi' ? 'साइट अपडेट हो गई' : 'Site updated successfully';
     } else if (currentForm.action === 'worker.create') {
-      successMsg = lang === 'hi' ? 'मजदूर सफलतापूर्वक जुड़ गया' : 'Worker added successfully';
+      successMsg = 'Worker added successfully';
     } else if (currentForm.action === 'worker.update') {
-      successMsg = lang === 'hi' ? 'मजदूर जानकारी अपडेट हो गई' : 'Worker updated successfully';
+      successMsg = 'Worker updated successfully';
     } else if (currentForm.action === 'entry.void') {
       successMsg = lang === 'hi' ? 'एंट्री रद्द कर दी गई' : 'Entry voided successfully';
     }
 
-    // 2. Apply instant optimistic UI update & return to previous page immediately (0ms wait!)
+    // 2. Lock UI via Global Loader until API response arrives
+    setBusy(true);
+    setGlobalLoading(true);
     mutationSeqRef.current += 1;
-    const mySeq = mutationSeqRef.current;
-    closeForm();
-    pendingRef.current = null;
-
-    setData((prev) => {
-      if (!prev) return prev;
-      let nextSnap: Snapshot = prev;
-
-      if (currentForm.action.startsWith('site.')) {
-        const pricing = transformedData.pricing || 'FIXED';
-        const qty = Number(transformedData.quantity ?? 0);
-        const unitRate = Number(transformedData.unit_rate || 0);
-        const contractAmt = pricing !== 'FIXED' ? Math.round(qty * unitRate) : Number(transformedData.contract_amount || 0);
-        const optimisticSite: Row = {
-          ...transformedData,
-          geo_lat: transformedData.geo_lat ?? null,
-          geo_lng: transformedData.geo_lng ?? null,
-          geoLat: transformedData.geo_lat ?? null,
-          geoLng: transformedData.geo_lng ?? null,
-          id: clientEntityId,
-          org_id: prev.organization?.id,
-          orgId: prev.organization?.id,
-          name: String(transformedData.name || '').trim(),
-          owner_name: String(transformedData.owner_name || '').trim(),
-          ownerName: String(transformedData.owner_name || '').trim(),
-          work_type: transformedData.work_type || 'LABOUR',
-          workType: transformedData.work_type || 'LABOUR',
-          contract_amount: contractAmt,
-          contractAmount: contractAmt,
-          quantity: qty,
-          unit_rate: unitRate,
-          unitRate,
-          remaining_estimate:
-            transformedData.status === 'COMPLETED'
-              ? 0
-              : Number(transformedData.remaining_estimate ?? contractAmt),
-          remainingEstimate:
-            transformedData.status === 'COMPLETED'
-              ? 0
-              : Number(transformedData.remaining_estimate ?? contractAmt),
-          start_date: String(transformedData.start_date || today()).slice(0, 10),
-          end_date: transformedData.end_date ? String(transformedData.end_date).slice(0, 10) : null,
-          status: transformedData.status || 'ONGOING',
-        };
-        const exists = prev.sites.some((s) => s.id === clientEntityId);
-        const sites = exists
-          ? prev.sites.map((s) => (s.id === clientEntityId ? { ...s, ...optimisticSite } : s))
-          : [optimisticSite, ...prev.sites];
-        nextSnap = { ...prev, sites };
-      } else if (currentForm.action.startsWith('worker.')) {
-        const optimisticWorker: Row = {
-          ...transformedData,
-          id: clientEntityId,
-          org_id: prev.organization?.id,
-          orgId: prev.organization?.id,
-          name: String(transformedData.name || '').trim(),
-          phone: transformedData.phone || '',
-          skill: String(transformedData.skill || '').trim(),
-          daily_rate: Number(transformedData.daily_rate ?? 0),
-          dailyRate: Number(transformedData.daily_rate ?? 0),
-          overtime_rate: Number(transformedData.overtime_rate ?? 0),
-          overtimeRate: Number(transformedData.overtime_rate ?? 0),
-          photo: transformedData.photo || '',
-          active: transformedData.active !== undefined ? Boolean(transformedData.active) : true,
-        };
-        const exists = prev.workers.some((w) => w.id === clientEntityId);
-        const workers = exists
-          ? prev.workers.map((w) => (w.id === clientEntityId ? { ...w, ...optimisticWorker } : w))
-          : [...prev.workers, optimisticWorker];
-        nextSnap = { ...prev, workers };
-      } else if (currentForm.action === 'attendance.save') {
-        const attDate = String(transformedData.date || today()).slice(0, 10);
-        const existingAtt = prev.attendance.find(
-          (a) =>
-            (currentForm.entity_id && a.id === currentForm.entity_id) ||
-            (a.site_id === transformedData.site_id &&
-              a.worker_id === transformedData.worker_id &&
-              String(a.date || '').slice(0, 10) === attDate)
-        );
-        const workerObj = prev.workers.find((w) => w.id === transformedData.worker_id);
-        const dailyRate = Number(existingAtt?.daily_rate ?? workerObj?.daily_rate ?? 0);
-        const otRate = Number(existingAtt?.overtime_rate ?? workerObj?.overtime_rate ?? 0);
-        const unitsNum = Number(transformedData.units ?? 0);
-        const otMins = Number(transformedData.overtime_minutes ?? 0);
-        const calcAmount = Math.round(unitsNum * dailyRate) + Math.round((otMins * otRate) / 60);
-        const optimisticAtt: Row = {
-          ...(existingAtt || {}),
-          id: existingAtt?.id || clientEntityId,
-          org_id: prev.organization?.id,
-          site_id: transformedData.site_id,
-          siteId: transformedData.site_id,
-          worker_id: transformedData.worker_id,
-          workerId: transformedData.worker_id,
-          date: attDate,
-          units: unitsNum,
-          overtime_minutes: otMins,
-          overtimeMinutes: otMins,
-          daily_rate: dailyRate,
-          dailyRate,
-          overtime_rate: otRate,
-          overtimeRate: otRate,
-          amount: calcAmount,
-          notes: transformedData.notes || '',
-        };
-        nextSnap = {
-          ...prev,
-          attendance: mergeAttendanceList(prev.attendance, [optimisticAtt]),
-        };
-      } else if (currentForm.action === 'entry.void') {
-        const nowIso = new Date().toISOString();
-        const entries = prev.entries.map((e) =>
-          e.id === clientEntityId
-            ? {
-              ...e,
-              voided_at: nowIso,
-              voidedAt: nowIso,
-              void_reason: transformedData?.reason || 'Voided by user',
-              voidReason: transformedData?.reason || 'Voided by user',
-            }
-            : e
-        );
-        nextSnap = { ...prev, entries };
-      }
-
-      saveCachedSnapshot(nextSnap);
-      return nextSnap;
-    });
-
-    // 3. Persist to backend in background with authoritative reconciliation & safe rollback
     inFlightCommandsRef.current += 1;
+
     try {
       const res = await request('/commands', token, {
         ...body,
         key: requestKey,
       });
 
-      if (res?.record) {
-        setData((prev) => {
-          if (!prev) return prev;
-          let nextSnap: Snapshot = prev;
-          if (currentForm.action.startsWith('site.')) {
-            const exists = prev.sites.some((s) => s.id === res.record.id);
-            const sites = exists
-              ? prev.sites.map((s) => (s.id === res.record.id ? { ...s, ...res.record } : s))
-              : [res.record, ...prev.sites];
-            nextSnap = { ...prev, sites };
-          } else if (currentForm.action.startsWith('worker.')) {
-            const exists = prev.workers.some((w) => w.id === res.record.id);
-            const workers = exists
-              ? prev.workers.map((w) => (w.id === res.record.id ? { ...w, ...res.record } : w))
-              : [...prev.workers, res.record];
-            nextSnap = { ...prev, workers };
-          } else if (currentForm.action === 'attendance.save') {
-            nextSnap = {
-              ...prev,
-              attendance: mergeAttendanceList(prev.attendance, [res.record]),
-            };
-          } else if (currentForm.action === 'entry.void') {
-            const entries = prev.entries.map((e) =>
-              e.id === res.record.id ? { ...e, ...res.record } : e
-            );
-            nextSnap = { ...prev, entries };
-          }
-          saveCachedSnapshot(nextSnap);
-          return nextSnap;
-        });
-      }
+      setData((prev) => {
+        if (!prev) return prev;
+        let nextSnap: Snapshot = prev;
+        const rec = res?.record;
+
+        if (currentForm.action.startsWith('site.')) {
+          const pricing = transformedData.pricing || 'FIXED';
+          const qty = Number(transformedData.quantity ?? 0);
+          const unitRate = Number(transformedData.unit_rate || 0);
+          const contractAmt = pricing !== 'FIXED' ? Math.round(qty * unitRate) : Number(transformedData.contract_amount || 0);
+          const savedSite: Row = rec || {
+            ...transformedData,
+            geo_lat: transformedData.geo_lat ?? null,
+            geo_lng: transformedData.geo_lng ?? null,
+            geoLat: transformedData.geo_lat ?? null,
+            geoLng: transformedData.geo_lng ?? null,
+            id: clientEntityId,
+            org_id: prev.organization?.id,
+            orgId: prev.organization?.id,
+            name: String(transformedData.name || '').trim(),
+            owner_name: String(transformedData.owner_name || '').trim(),
+            ownerName: String(transformedData.owner_name || '').trim(),
+            work_type: transformedData.work_type || 'LABOUR',
+            workType: transformedData.work_type || 'LABOUR',
+            contract_amount: contractAmt,
+            contractAmount: contractAmt,
+            quantity: qty,
+            unit_rate: unitRate,
+            unitRate,
+            remaining_estimate:
+              transformedData.status === 'COMPLETED'
+                ? 0
+                : Number(transformedData.remaining_estimate ?? contractAmt),
+            remainingEstimate:
+              transformedData.status === 'COMPLETED'
+                ? 0
+                : Number(transformedData.remaining_estimate ?? contractAmt),
+            start_date: String(transformedData.start_date || today()).slice(0, 10),
+            end_date: transformedData.end_date ? String(transformedData.end_date).slice(0, 10) : null,
+            status: transformedData.status || 'ONGOING',
+          };
+          const exists = prev.sites.some((s) => s.id === savedSite.id);
+          const sites = exists
+            ? prev.sites.map((s) => (s.id === savedSite.id ? { ...s, ...savedSite } : s))
+            : [savedSite, ...prev.sites];
+          nextSnap = { ...prev, sites };
+        } else if (currentForm.action.startsWith('worker.')) {
+          const savedWorker: Row = rec || {
+            ...transformedData,
+            id: clientEntityId,
+            org_id: prev.organization?.id,
+            orgId: prev.organization?.id,
+            name: String(transformedData.name || '').trim(),
+            phone: transformedData.phone || '',
+            skill: String(transformedData.skill || '').trim(),
+            daily_rate: Number(transformedData.daily_rate ?? 0),
+            dailyRate: Number(transformedData.daily_rate ?? 0),
+            overtime_rate: Number(transformedData.overtime_rate ?? 0),
+            overtimeRate: Number(transformedData.overtime_rate ?? 0),
+            photo: transformedData.photo || '',
+            active: transformedData.active !== undefined ? Boolean(transformedData.active) : true,
+          };
+          const exists = prev.workers.some((w) => w.id === savedWorker.id);
+          const workers = exists
+            ? prev.workers.map((w) => (w.id === savedWorker.id ? { ...w, ...savedWorker } : w))
+            : [...prev.workers, savedWorker];
+          nextSnap = { ...prev, workers };
+        } else if (currentForm.action === 'attendance.save') {
+          const attDate = String(transformedData.date || today()).slice(0, 10);
+          const existingAtt = prev.attendance.find(
+            (a) =>
+              (currentForm.entity_id && a.id === currentForm.entity_id) ||
+              (a.site_id === transformedData.site_id &&
+                a.worker_id === transformedData.worker_id &&
+                String(a.date || '').slice(0, 10) === attDate)
+          );
+          const workerObj = prev.workers.find((w) => w.id === transformedData.worker_id);
+          const dailyRate = Number(existingAtt?.daily_rate ?? workerObj?.daily_rate ?? 0);
+          const otRate = Number(existingAtt?.overtime_rate ?? workerObj?.overtime_rate ?? 0);
+          const unitsNum = Number(transformedData.units ?? 0);
+          const otMins = Number(transformedData.overtime_minutes ?? 0);
+          const calcAmount = Math.round(unitsNum * dailyRate) + Math.round((otMins * otRate) / 60);
+          const savedAtt: Row = rec || {
+            ...(existingAtt || {}),
+            id: existingAtt?.id || clientEntityId,
+            org_id: prev.organization?.id,
+            site_id: transformedData.site_id,
+            siteId: transformedData.site_id,
+            worker_id: transformedData.worker_id,
+            workerId: transformedData.worker_id,
+            date: attDate,
+            units: unitsNum,
+            overtime_minutes: otMins,
+            overtimeMinutes: otMins,
+            daily_rate: dailyRate,
+            dailyRate,
+            overtime_rate: otRate,
+            overtimeRate: otRate,
+            amount: calcAmount,
+            notes: transformedData.notes || '',
+          };
+          nextSnap = {
+            ...prev,
+            attendance: mergeAttendanceList(prev.attendance, [savedAtt]),
+          };
+        } else if (currentForm.action === 'entry.void') {
+          const nowIso = new Date().toISOString();
+          const targetId = rec?.id || clientEntityId;
+          const entries = prev.entries.map((e) =>
+            e.id === targetId
+              ? (rec ? { ...e, ...rec } : {
+                  ...e,
+                  voided_at: nowIso,
+                  voidedAt: nowIso,
+                  void_reason: transformedData?.reason || 'Voided by user',
+                  voidReason: transformedData?.reason || 'Voided by user',
+                })
+              : e
+          );
+          nextSnap = { ...prev, entries };
+        }
+
+        saveCachedSnapshot(nextSnap);
+        return nextSnap;
+      });
+
+      pendingRef.current = null;
+      closeForm();
       showToast(successMsg, 's');
     } catch (e: any) {
-      // Revert optimistic state cleanly and notify user
-      if (mutationSeqRef.current === mySeq && prevSnapshot) {
-        setData(prevSnapshot);
-        saveCachedSnapshot(prevSnapshot);
-      } else {
-        refresh(token, true);
-      }
       const errMsg = e?.message || 'Could not save changes';
       setError(errMsg);
       showToast(errMsg, 'e');
     } finally {
+      setBusy(false);
+      setGlobalLoading(false);
       inFlightCommandsRef.current = Math.max(0, inFlightCommandsRef.current - 1);
       scheduleSilentRefresh(token);
     }
@@ -1288,7 +1254,7 @@ function MainApp() {
   }
 
   async function handleCreateNewSite(values: Record<string, string>) {
-    const prevSnapshot = data;
+    if (busy) return;
     const spec = siteForm();
     const entityId = commandKey();
     let transformedData: Record<string, any>;
@@ -1305,94 +1271,78 @@ function MainApp() {
       data: transformedData,
     };
 
-    // 1. Instant optimistic site creation & immediate navigation (0ms wait!)
+    setBusy(true);
+    setGlobalLoading(true);
     mutationSeqRef.current += 1;
-    const mySeq = mutationSeqRef.current;
     setError('');
-    pendingRef.current = null;
-
-    setData((prev) => {
-      if (!prev) return prev;
-      const pricing = transformedData.pricing || 'FIXED';
-      const qty = Number(transformedData.quantity ?? 0);
-      const unitRate = Number(transformedData.unit_rate || 0);
-      const contractAmt =
-        pricing !== 'FIXED' ? Math.round(qty * unitRate) : Number(transformedData.contract_amount || 0);
-      const nowIso = new Date().toISOString();
-      const optimisticSite: Row = {
-        ...transformedData,
-        geo_lat: transformedData.geo_lat ?? null,
-        geo_lng: transformedData.geo_lng ?? null,
-        geoLat: transformedData.geo_lat ?? null,
-        geoLng: transformedData.geo_lng ?? null,
-        id: entityId,
-        org_id: prev.organization?.id,
-        orgId: prev.organization?.id,
-        name: String(transformedData.name || '').trim(),
-        owner_name: String(transformedData.owner_name || '').trim(),
-        ownerName: String(transformedData.owner_name || '').trim(),
-        work_type: transformedData.work_type || 'LABOUR',
-        workType: transformedData.work_type || 'LABOUR',
-        contract_amount: contractAmt,
-        contractAmount: contractAmt,
-        quantity: qty,
-        unit_rate: unitRate,
-        unitRate,
-        remaining_estimate:
-          transformedData.status === 'COMPLETED'
-            ? 0
-            : Number(transformedData.remaining_estimate ?? contractAmt),
-        remainingEstimate:
-          transformedData.status === 'COMPLETED'
-            ? 0
-            : Number(transformedData.remaining_estimate ?? contractAmt),
-        start_date: String(transformedData.start_date || today()).slice(0, 10),
-        end_date: transformedData.end_date ? String(transformedData.end_date).slice(0, 10) : null,
-        status: transformedData.status || 'ONGOING',
-        createdAt: nowIso,
-        created_at: nowIso,
-      };
-      const nextSnap: Snapshot = {
-        ...prev,
-        sites: [optimisticSite, ...prev.sites],
-      };
-      saveCachedSnapshot(nextSnap);
-      return nextSnap;
-    });
-
-    navigate('sites', '/sites', null, false);
-
-    // 2. Persist in background with rollback on error
     inFlightCommandsRef.current += 1;
+
     try {
       const res = await request('/commands', token, {
         ...body,
         key: requestKey,
       });
-      if (res?.record) {
-        setData((prev) => {
-          if (!prev) return prev;
-          const exists = prev.sites.some((s) => s.id === res.record.id);
-          const sites = exists
-            ? prev.sites.map((s) => (s.id === res.record.id ? { ...s, ...res.record } : s))
-            : [res.record, ...prev.sites];
-          const nextSnap: Snapshot = { ...prev, sites };
-          saveCachedSnapshot(nextSnap);
-          return nextSnap;
-        });
-      }
+
+      setData((prev) => {
+        if (!prev) return prev;
+        const pricing = transformedData.pricing || 'FIXED';
+        const qty = Number(transformedData.quantity ?? 0);
+        const unitRate = Number(transformedData.unit_rate || 0);
+        const contractAmt =
+          pricing !== 'FIXED' ? Math.round(qty * unitRate) : Number(transformedData.contract_amount || 0);
+        const nowIso = new Date().toISOString();
+        const savedSite: Row = res?.record || {
+          ...transformedData,
+          geo_lat: transformedData.geo_lat ?? null,
+          geo_lng: transformedData.geo_lng ?? null,
+          geoLat: transformedData.geo_lat ?? null,
+          geoLng: transformedData.geo_lng ?? null,
+          id: entityId,
+          org_id: prev.organization?.id,
+          orgId: prev.organization?.id,
+          name: String(transformedData.name || '').trim(),
+          owner_name: String(transformedData.owner_name || '').trim(),
+          ownerName: String(transformedData.owner_name || '').trim(),
+          work_type: transformedData.work_type || 'LABOUR',
+          workType: transformedData.work_type || 'LABOUR',
+          contract_amount: contractAmt,
+          contractAmount: contractAmt,
+          quantity: qty,
+          unit_rate: unitRate,
+          unitRate,
+          remaining_estimate:
+            transformedData.status === 'COMPLETED'
+              ? 0
+              : Number(transformedData.remaining_estimate ?? contractAmt),
+          remainingEstimate:
+            transformedData.status === 'COMPLETED'
+              ? 0
+              : Number(transformedData.remaining_estimate ?? contractAmt),
+          start_date: String(transformedData.start_date || today()).slice(0, 10),
+          end_date: transformedData.end_date ? String(transformedData.end_date).slice(0, 10) : null,
+          status: transformedData.status || 'ONGOING',
+          createdAt: nowIso,
+          created_at: nowIso,
+        };
+        const exists = prev.sites.some((s) => s.id === savedSite.id);
+        const sites = exists
+          ? prev.sites.map((s) => (s.id === savedSite.id ? { ...s, ...savedSite } : s))
+          : [savedSite, ...prev.sites];
+        const nextSnap: Snapshot = { ...prev, sites };
+        saveCachedSnapshot(nextSnap);
+        return nextSnap;
+      });
+
+      pendingRef.current = null;
+      navigate('sites', '/sites', null, false);
       showToast(lang === 'hi' ? 'नई साइट सफलतापूर्वक बन गई' : 'New site created successfully', 's');
     } catch (e: any) {
-      if (mutationSeqRef.current === mySeq && prevSnapshot) {
-        setData(prevSnapshot);
-        saveCachedSnapshot(prevSnapshot);
-      } else {
-        refresh(token, true);
-      }
       const errMsg = e?.message || 'Failed to create site';
       setError(errMsg);
       showToast(errMsg, 'e');
     } finally {
+      setBusy(false);
+      setGlobalLoading(false);
       inFlightCommandsRef.current = Math.max(0, inFlightCommandsRef.current - 1);
       scheduleSilentRefresh(token);
     }
@@ -1448,8 +1398,7 @@ function MainApp() {
     workerId?: string,
     bill?: Row
   ) {
-    if (!data) return;
-    const prevSnapshot = data;
+    if (!data || busy) return;
     const spec = entryForm(data, kind, siteId, workerId, bill);
     const entityId = commandKey();
     let transformedData: Record<string, any>;
@@ -1466,93 +1415,78 @@ function MainApp() {
       data: transformedData,
     };
 
-    // 1. Instant optimistic entry creation & immediate navigation (0ms wait!)
     const isSupplierPayment = kind === 'SUPPLIER_PAYMENT';
     const stayOnEntryPage = ['MATERIAL', 'WAGE_PAYMENT', 'EXPENSE', 'EXTRA', 'RECEIPT'].includes(kind);
     const stayedOnPayments = tab === 'payments' && !activeEntryKind;
+
+    setBusy(true);
+    setGlobalLoading(true);
     mutationSeqRef.current += 1;
-    const mySeq = mutationSeqRef.current;
     setError('');
-    pendingRef.current = null;
-    if (!stayOnEntryPage) {
-      setActiveEntryKind(null);
-      setActiveEntryParams(null);
-      if (isSupplierPayment) {
-        navigate('ledger', '/ledger', null, false, null, null);
-      } else if (!stayedOnPayments) {
-        navigate('home', '/', null, false, null, null);
-      }
-    }
-
-    setData((prev) => {
-      if (!prev) return prev;
-      const nowIso = new Date().toISOString();
-      const optimisticEntry: Row = {
-        ...transformedData,
-        id: entityId,
-        org_id: prev.organization?.id,
-        orgId: prev.organization?.id,
-        site_id: transformedData.site_id,
-        siteId: transformedData.site_id,
-        worker_id: transformedData.worker_id || null,
-        workerId: transformedData.worker_id || null,
-        linked_entry_id: transformedData.linked_entry_id || null,
-        linkedEntryId: transformedData.linked_entry_id || null,
-        date: String(transformedData.date || today()).slice(0, 10),
-        amount: Number(transformedData.amount || 0),
-        description: String(transformedData.description || '').trim(),
-        party: transformedData.party || '',
-        mode: transformedData.mode || 'CASH',
-        reference: transformedData.reference || '',
-        quantity: transformedData.quantity != null ? Number(transformedData.quantity) : null,
-        unit: transformedData.unit || '',
-        voided_at: null,
-        voidedAt: null,
-        void_reason: null,
-        voidReason: null,
-        createdAt: nowIso,
-        created_at: nowIso,
-      };
-      const nextSnap: Snapshot = {
-        ...prev,
-        entries: [optimisticEntry, ...prev.entries],
-      };
-      saveCachedSnapshot(nextSnap);
-      return nextSnap;
-    });
-
-    // 2. Persist in background with authoritative reconciliation & rollback on error
     inFlightCommandsRef.current += 1;
+
     try {
       const res = await request('/commands', token, {
         ...body,
         key: requestKey,
       });
 
-      if (res?.record) {
-        setData((prev) => {
-          if (!prev) return prev;
-          const exists = prev.entries.some((e) => e.id === res.record.id);
-          const entries = exists
-            ? prev.entries.map((e) => (e.id === res.record.id ? { ...e, ...res.record } : e))
-            : [res.record, ...prev.entries];
-          const nextSnap: Snapshot = { ...prev, entries };
-          saveCachedSnapshot(nextSnap);
-          return nextSnap;
-        });
+      setData((prev) => {
+        if (!prev) return prev;
+        const nowIso = new Date().toISOString();
+        const savedEntry: Row = res?.record || {
+          ...transformedData,
+          id: entityId,
+          org_id: prev.organization?.id,
+          orgId: prev.organization?.id,
+          site_id: transformedData.site_id,
+          siteId: transformedData.site_id,
+          worker_id: transformedData.worker_id || null,
+          workerId: transformedData.worker_id || null,
+          linked_entry_id: transformedData.linked_entry_id || null,
+          linkedEntryId: transformedData.linked_entry_id || null,
+          date: String(transformedData.date || today()).slice(0, 10),
+          amount: Number(transformedData.amount || 0),
+          description: String(transformedData.description || '').trim(),
+          party: transformedData.party || '',
+          mode: transformedData.mode || 'CASH',
+          reference: transformedData.reference || '',
+          quantity: transformedData.quantity != null ? Number(transformedData.quantity) : null,
+          unit: transformedData.unit || '',
+          voided_at: null,
+          voidedAt: null,
+          void_reason: null,
+          voidReason: null,
+          createdAt: nowIso,
+          created_at: nowIso,
+        };
+        const exists = prev.entries.some((e) => e.id === savedEntry.id);
+        const entries = exists
+          ? prev.entries.map((e) => (e.id === savedEntry.id ? { ...e, ...savedEntry } : e))
+          : [savedEntry, ...prev.entries];
+        const nextSnap: Snapshot = { ...prev, entries };
+        saveCachedSnapshot(nextSnap);
+        return nextSnap;
+      });
+
+      pendingRef.current = null;
+      if (!stayOnEntryPage) {
+        setActiveEntryKind(null);
+        setActiveEntryParams(null);
+        if (isSupplierPayment) {
+          navigate('ledger', '/ledger', null, false, null, null);
+        } else if (!stayedOnPayments) {
+          navigate('home', '/', null, false, null, null);
+        }
       }
       showToast(lang === 'hi' ? 'सफलतापूर्वक सुरक्षित हो गया' : 'Saved successfully', 's');
     } catch (e: any) {
-      if (mutationSeqRef.current === mySeq && prevSnapshot) {
-        setData(prevSnapshot);
-        saveCachedSnapshot(prevSnapshot);
-      } else {
-        refresh(token, true);
-      }
       const errMsg = e?.message || 'Failed to save entry';
       setError(errMsg);
       showToast(errMsg, 'e');
     } finally {
+      setBusy(false);
+      setGlobalLoading(false);
       inFlightCommandsRef.current = Math.max(0, inFlightCommandsRef.current - 1);
       scheduleSilentRefresh(token);
     }
@@ -2365,7 +2299,9 @@ export default function App() {
       <LanguageProvider>
         <AuthProvider>
           <ToastProvider>
-            <MainApp />
+            <LoaderProvider>
+              <MainApp />
+            </LoaderProvider>
           </ToastProvider>
         </AuthProvider>
       </LanguageProvider>

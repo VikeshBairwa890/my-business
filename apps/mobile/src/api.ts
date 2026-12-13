@@ -2,6 +2,7 @@ import { Platform, NativeModules } from 'react-native';
 import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
 import * as Crypto from 'expo-crypto';
+import { setGlobalLoading } from './context/LoaderContext';
 
 const TOKEN_KEY = 'thekabook_session';
 const CUSTOM_API_URL_KEY = 'thekabook_custom_api_url';
@@ -293,7 +294,17 @@ export function getCachedSnapshot(): any {
   return null;
 }
 
-export async function request(path: string, token: string | null, body?: unknown) {
+export interface RequestOptions {
+  silent?: boolean;
+  loadingMessage?: string;
+}
+
+export async function request(
+  path: string,
+  token: string | null,
+  body?: unknown,
+  options?: RequestOptions
+) {
   const baseUrl = getApiBaseUrl();
   const url = `${baseUrl}${path}`;
   const headers: Record<string, string> = {
@@ -302,69 +313,80 @@ export async function request(path: string, token: string | null, body?: unknown
     ...(token ? { Authorization: 'Bearer ' + token } : {}),
   };
 
-  let lastError: any = null;
-
-  // Maximum 2 attempts for transient connection glitches
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      try {
-        controller.abort();
-      } catch {}
-    }, 30000); // 30s timeout to allow DB operations & base64 uploads
-
-    try {
-      const res = await fetch(url, {
-        method: body === undefined ? 'GET' : 'POST',
-        headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
-
-      const rawText = await res.text();
-      let json: any = null;
-      if (rawText && rawText.trim().length > 0) {
-        try {
-          json = JSON.parse(rawText);
-        } catch {
-          throw new Error(`Server returned non-JSON response (${res.status})`);
-        }
-      } else {
-        json = {};
-      }
-
-      if (!res.ok) {
-        const error: any = new Error(json.error || `Request failed with status ${res.status}`);
-        error.status = res.status;
-        throw error;
-      }
-
-      return json;
-    } catch (err: any) {
-      clearTimeout(timer);
-      lastError = err;
-
-      const isAbort =
-        err?.name === 'AbortError' ||
-        String(err?.message || '').toLowerCase().includes('abort') ||
-        String(err?.message || '').toLowerCase().includes('canc');
-
-      if (isAbort) {
-        lastError = new Error('Request timed out. Please check your network connection.');
-      }
-
-      // Never retry 4xx user/validation errors (e.g. invalid credentials 401, validation 400)
-      if (err.status && err.status < 500) {
-        throw err;
-      }
-      if (attempt < 2) {
-        await new Promise((r) => setTimeout(r, 400));
-      }
-    }
+  const showLoader = !options?.silent;
+  if (showLoader) {
+    setGlobalLoading(true, options?.loadingMessage);
   }
 
-  throw new Error(lastError?.message || `API unreachable at ${baseUrl}. Check server status.`);
+  let lastError: any = null;
+
+  try {
+    // Maximum 2 attempts for transient connection glitches
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => {
+        try {
+          controller.abort();
+        } catch {}
+      }, 30000); // 30s timeout to allow DB operations & base64 uploads
+
+      try {
+        const res = await fetch(url, {
+          method: body === undefined ? 'GET' : 'POST',
+          headers,
+          body: body === undefined ? undefined : JSON.stringify(body),
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+
+        const rawText = await res.text();
+        let json: any = null;
+        if (rawText && rawText.trim().length > 0) {
+          try {
+            json = JSON.parse(rawText);
+          } catch {
+            throw new Error(`Server returned non-JSON response (${res.status})`);
+          }
+        } else {
+          json = {};
+        }
+
+        if (!res.ok) {
+          const error: any = new Error(json.error || `Request failed with status ${res.status}`);
+          error.status = res.status;
+          throw error;
+        }
+
+        return json;
+      } catch (err: any) {
+        clearTimeout(timer);
+        lastError = err;
+
+        const isAbort =
+          err?.name === 'AbortError' ||
+          String(err?.message || '').toLowerCase().includes('abort') ||
+          String(err?.message || '').toLowerCase().includes('canc');
+
+        if (isAbort) {
+          lastError = new Error('Request timed out. Please check your network connection.');
+        }
+
+        // Never retry 4xx user/validation errors (e.g. invalid credentials 401, validation 400)
+        if (err.status && err.status < 500) {
+          throw err;
+        }
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 400));
+        }
+      }
+    }
+
+    throw new Error(lastError?.message || `API unreachable at ${baseUrl}. Check server status.`);
+  } finally {
+    if (showLoader) {
+      setGlobalLoading(false);
+    }
+  }
 }
 
 export const commandKey = () => Crypto.randomUUID();
