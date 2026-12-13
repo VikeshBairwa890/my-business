@@ -35,11 +35,9 @@ export class PasswordResetService {
 
     return {
       ok: true,
-      message: result.deliveredViaEmail
-        ? 'A 6-digit verification code has been sent to your registered email.'
-        : 'A 6-digit verification code has been generated.',
+      message: 'A 6-digit verification code has been sent to your registered email. Valid for 30 seconds.',
       email: result.email,
-      devOtp: result.devOtp,
+      expiresInSeconds: result.expiresInSeconds,
     };
   }
 

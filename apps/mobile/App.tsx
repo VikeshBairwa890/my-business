@@ -355,6 +355,12 @@ function MainApp() {
     saveCachedSnapshot(null);
     void clearProfileAndBanksCache();
     await setAuth(newToken, newUser || null);
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const p = window.location.pathname.toLowerCase();
+      if (p.includes('login') || p.includes('signup') || p.includes('register') || p.includes('forgot') || p.includes('reset')) {
+        window.history.pushState(null, '', '/');
+      }
+    }
   }
 
   async function handleLogout() {

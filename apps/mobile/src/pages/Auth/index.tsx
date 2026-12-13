@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { Platform } from 'react-native';
-import { LoginPage } from './LoginPage';
-import { SignUpPage } from './SignUpPage';
+import { UnifiedAuthPage } from './UnifiedAuthPage';
 import { ForgotPasswordPage } from './ForgotPasswordPage';
 
 export { LoginPage } from './LoginPage';
 export { SignUpPage } from './SignUpPage';
 export { ForgotPasswordPage } from './ForgotPasswordPage';
+export { UnifiedAuthPage } from './UnifiedAuthPage';
 
 import { UserInfo } from '../../api';
 
@@ -83,16 +83,6 @@ export function AuthPage({ onLogin, initialMode }: AuthPageProps) {
     }
   };
 
-  if (mode === 'signup') {
-    return (
-      <SignUpPage
-        key="auth-signup-screen"
-        onLogin={onLogin}
-        onNavigateToLogin={navigateToLogin}
-      />
-    );
-  }
-
   if (mode === 'forgot-password') {
     return (
       <ForgotPasswordPage
@@ -103,10 +93,13 @@ export function AuthPage({ onLogin, initialMode }: AuthPageProps) {
   }
 
   return (
-    <LoginPage
-      key="auth-login-screen"
+    <UnifiedAuthPage
+      mode={mode === 'signup' ? 'signup' : 'login'}
+      onModeChange={(nextMode) => {
+        if (nextMode === 'signup') navigateToSignUp();
+        else navigateToLogin();
+      }}
       onLogin={onLogin}
-      onNavigateToSignUp={navigateToSignUp}
       onNavigateToForgotPassword={navigateToForgotPassword}
     />
   );

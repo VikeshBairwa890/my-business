@@ -30,11 +30,12 @@ export class SignUpService {
 
     return {
       ok: true,
-      message: result.deliveredViaEmail
-        ? 'A 6-digit verification code has been sent to your email.'
-        : 'A 6-digit verification code has been generated.',
+      message: 'A 6-digit verification code has been sent to your email. Valid for 30 seconds.',
       email: result.email,
-      devOtp: result.devOtp,
+      expiresInSeconds: result.expiresInSeconds,
+      sendCount: result.sendCount,
+      maxSends: result.maxSends,
+      attemptsRemaining: result.attemptsRemaining,
     };
   }
 

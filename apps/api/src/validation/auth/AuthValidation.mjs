@@ -27,3 +27,11 @@ export const resetPasswordSchema = z.object({
   otp: z.string().trim().regex(/^\d{6}$/, 'Verification code must be 6 digits'),
   newPassword: z.string().min(8, 'New password must be at least 8 characters long').max(128),
 });
+
+export const googleAuthSchema = z.object({
+  idToken: z.string().trim().min(1).optional(),
+  accessToken: z.string().trim().min(1).optional(),
+  organization: z.string().trim().max(150).optional(),
+}).refine((data) => Boolean(data.idToken || data.accessToken), {
+  message: 'Google authentication token is required',
+});

@@ -35,11 +35,9 @@ export function ForgotPasswordPage({ onNavigateToLogin }: ForgotPasswordPageProp
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [devOtp, setDevOtp] = useState<string | null>(null);
 
   // Status & Timers
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
   const [resendTimer, setResendTimer] = useState(30);
   const [canResend, setCanResend] = useState(false);
   const [focusedField, setFocusedField] = useState<string | null>(null);
@@ -131,13 +129,9 @@ export function ForgotPasswordPage({ onNavigateToLogin }: ForgotPasswordPageProp
     }
 
     setBusy(true);
-    setError('');
 
     try {
-      const res = await request('/auth/forgot-password', null, { email: cleanEmail });
-      if (res.devOtp) {
-        setDevOtp(res.devOtp);
-      }
+      await request('/auth/forgot-password', null, { email: cleanEmail });
       setStep(2);
       setResendTimer(30);
       setCanResend(false);
@@ -153,13 +147,9 @@ export function ForgotPasswordPage({ onNavigateToLogin }: ForgotPasswordPageProp
   async function handleResendOtp() {
     if (!canResend || busy) return;
     setBusy(true);
-    setError('');
 
     try {
-      const res = await request('/auth/forgot-password', null, { email: email.trim().toLowerCase() });
-      if (res.devOtp) {
-        setDevOtp(res.devOtp);
-      }
+      await request('/auth/forgot-password', null, { email: email.trim().toLowerCase() });
       setResendTimer(30);
       setCanResend(false);
       showToast('Verification code resent', 's');
@@ -190,7 +180,6 @@ export function ForgotPasswordPage({ onNavigateToLogin }: ForgotPasswordPageProp
     }
 
     setBusy(true);
-    setError('');
 
     try {
       await request('/auth/reset-password', null, {
@@ -256,14 +245,6 @@ export function ForgotPasswordPage({ onNavigateToLogin }: ForgotPasswordPageProp
                 </Text>
               </View>
             </View>
-
-            {/* Error Banner */}
-            {!!error && (
-              <View style={styles.errorBanner}>
-                <AppIcon name="alert-circle" size={17} color={Colors.danger} />
-                <Text style={styles.errorText}>{error}</Text>
-              </View>
-            )}
 
             {/* ================= STEP 1: Enter Email ================= */}
             {step === 1 && (
@@ -348,22 +329,9 @@ export function ForgotPasswordPage({ onNavigateToLogin }: ForgotPasswordPageProp
                   <Text style={styles.title}>Enter Verification Code</Text>
                   <Text style={styles.subtitle}>
                     Enter the 6-digit OTP code sent to{' '}
-                    <Text style={styles.emailHighlight}>{email}</Text>
+                    <Text style={styles.emailHighlight}>{email}</Text> (valid for 30s)
                   </Text>
                 </View>
-
-                {/* Dev quick-fill helper */}
-                {devOtp && (
-                  <Pressable
-                    onPress={() => setOtp(devOtp)}
-                    style={styles.devOtpChip}
-                  >
-                    <AppIcon name="flash" size={13} color="#0284C7" />
-                    <Text style={styles.devOtpText}>
-                      Test OTP: <Text style={styles.devOtpBold}>{devOtp}</Text> (Tap to auto-fill)
-                    </Text>
-                  </Pressable>
-                )}
 
                 <View style={styles.formFields}>
                   {/* OTP Code */}
@@ -371,10 +339,7 @@ export function ForgotPasswordPage({ onNavigateToLogin }: ForgotPasswordPageProp
                     <View style={styles.labelRow}>
                       <Text style={styles.inputLabel}>6-DIGIT VERIFICATION CODE (OTP)</Text>
                       <Pressable
-                        onPress={() => {
-                          setStep(1);
-                          setError('');
-                        }}
+                        onPress={() => setStep(1)}
                       >
                         <Text style={styles.changeEmailLink}>Change Email</Text>
                       </Pressable>
@@ -748,47 +713,6 @@ const styles = StyleSheet.create({
   emailHighlight: {
     fontWeight: '700',
     color: Colors.primary,
-  },
-  devOtpChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F0F9FF',
-    borderWidth: 1,
-    borderColor: '#BAE6FD',
-    borderRadius: 20,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    marginBottom: 16,
-    gap: 6,
-  },
-  devOtpText: {
-    fontSize: 12,
-    color: '#0369A1',
-    fontWeight: '500',
-  },
-  devOtpBold: {
-    fontWeight: '800',
-    color: '#0284C7',
-    letterSpacing: 1,
-  },
-  errorBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.dangerLight,
-    borderWidth: 1,
-    borderColor: '#FCA5A5',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    marginBottom: 16,
-    gap: 8,
-    width: '100%',
-  },
-  errorText: {
-    fontSize: 12.5,
-    color: Colors.danger,
-    fontWeight: '600',
-    flex: 1,
   },
   formFields: {
     width: '100%',

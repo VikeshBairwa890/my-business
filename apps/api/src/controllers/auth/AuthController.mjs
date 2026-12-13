@@ -4,10 +4,12 @@ import {
   loginSchema,
   forgotPasswordSchema,
   resetPasswordSchema,
+  googleAuthSchema,
 } from '../../validation/auth/AuthValidation.mjs';
 import { SignUpService } from '../../services/auth/SignUpService.mjs';
 import { LoginService } from '../../services/auth/LoginService.mjs';
 import { PasswordResetService } from '../../services/auth/PasswordResetService.mjs';
+import { GoogleAuthService } from '../../services/auth/GoogleAuthService.mjs';
 
 /**
  * AuthController
@@ -101,6 +103,24 @@ export class AuthController {
         return res.status(400).json({ error: message });
       }
       return res.status(error.status || 400).json({ error: error.message || 'Password reset failed' });
+    }
+  }
+
+  /**
+   * POST /auth/google
+   * Authenticates or registers a contractor account using Google OAuth.
+   */
+  static async googleAuth(req, res) {
+    try {
+      const validatedData = googleAuthSchema.parse(req.body);
+      const result = await GoogleAuthService.authenticate(validatedData);
+      return res.status(result.isNewUser ? 201 : 200).json(result);
+    } catch (error) {
+      if (error.name === 'ZodError') {
+        const message = error.issues?.[0]?.message || 'Validation error';
+        return res.status(400).json({ error: message });
+      }
+      return res.status(error.status || 401).json({ error: error.message || 'Google authentication failed' });
     }
   }
 
