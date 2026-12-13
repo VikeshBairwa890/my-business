@@ -19,11 +19,23 @@ export function siteForm(site?: Row): FormSpec {
     { key: 'status', label: 'Status', options: choices(['UPCOMING', 'ONGOING', 'PAUSED', 'COMPLETED']) },
     { key: 'notes', label: 'Scope, agreement reference & terms', multiline: true }],
     initial: {
-      name: site?.name || '', owner_name: site?.owner_name || '', phone: site?.phone || '', address: site?.address || '', work_type: site?.work_type || 'LABOUR', pricing: site?.pricing || 'FIXED',
-      contract_amount: rupees(site?.contract_amount), quantity: String(site?.quantity || 1), unit: site?.unit || 'job', unit_rate: rupees(site?.unit_rate), remaining_estimate: rupees(site?.remaining_estimate),
+      name: site?.name || '', owner_name: site?.owner_name || '', phone: site?.phone || '', address: site?.address || '',
+      geo_lat: site?.geo_lat != null ? String(site.geo_lat) : (site?.geoLat != null ? String(site.geoLat) : ''),
+      geo_lng: site?.geo_lng != null ? String(site.geo_lng) : (site?.geoLng != null ? String(site.geoLng) : ''),
+      work_type: site?.work_type || 'LABOUR', pricing: site?.pricing || 'FIXED',
+      contract_amount: rupees(site?.contract_amount), quantity: String(site?.quantity ?? 0), unit: site?.unit || 'job', unit_rate: rupees(site?.unit_rate), remaining_estimate: rupees(site?.remaining_estimate),
       start_date: String(site?.start_date || today()).slice(0, 10), end_date: site?.end_date ? String(site.end_date).slice(0, 10) : '', status: site?.status || 'ONGOING', notes: site?.notes || ''
     },
-    transform: v => ({ ...v, contract_amount: paise(v.contract_amount), unit_rate: paise(v.unit_rate), quantity: Number(v.quantity), remaining_estimate: paise(v.remaining_estimate), end_date: v.end_date || null })
+    transform: v => ({
+      ...v,
+      geo_lat: v.geo_lat ? Number(v.geo_lat) : null,
+      geo_lng: v.geo_lng ? Number(v.geo_lng) : null,
+      contract_amount: paise(v.contract_amount || '0'),
+      unit_rate: paise(v.unit_rate || '0'),
+      quantity: v.quantity ? Number(v.quantity) : 0,
+      remaining_estimate: paise(v.remaining_estimate || '0'),
+      end_date: v.end_date || null,
+    })
   };
 }
 export function workerForm(w?: Row): FormSpec {

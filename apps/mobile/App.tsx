@@ -477,11 +477,15 @@ function MainApp() {
 
       if (currentForm.action.startsWith('site.')) {
         const pricing = transformedData.pricing || 'FIXED';
-        const qty = Number(transformedData.quantity || 1);
+        const qty = Number(transformedData.quantity ?? 0);
         const unitRate = Number(transformedData.unit_rate || 0);
         const contractAmt = pricing !== 'FIXED' ? Math.round(qty * unitRate) : Number(transformedData.contract_amount || 0);
         const optimisticSite: Row = {
           ...transformedData,
+          geo_lat: transformedData.geo_lat ?? null,
+          geo_lng: transformedData.geo_lng ?? null,
+          geoLat: transformedData.geo_lat ?? null,
+          geoLng: transformedData.geo_lng ?? null,
           id: clientEntityId,
           org_id: prev.organization?.id,
           orgId: prev.organization?.id,
@@ -1310,13 +1314,17 @@ function MainApp() {
     setData((prev) => {
       if (!prev) return prev;
       const pricing = transformedData.pricing || 'FIXED';
-      const qty = Number(transformedData.quantity || 1);
+      const qty = Number(transformedData.quantity ?? 0);
       const unitRate = Number(transformedData.unit_rate || 0);
       const contractAmt =
         pricing !== 'FIXED' ? Math.round(qty * unitRate) : Number(transformedData.contract_amount || 0);
       const nowIso = new Date().toISOString();
       const optimisticSite: Row = {
         ...transformedData,
+        geo_lat: transformedData.geo_lat ?? null,
+        geo_lng: transformedData.geo_lng ?? null,
+        geoLat: transformedData.geo_lat ?? null,
+        geoLng: transformedData.geo_lng ?? null,
         id: entityId,
         org_id: prev.organization?.id,
         orgId: prev.organization?.id,

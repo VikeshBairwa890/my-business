@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -22,6 +22,14 @@ import { siteForm } from '../../forms';
 import { saveDocToIndexedDB, uploadDocToServer } from '../../storage/docStorage';
 import { useLanguage } from '../../i18n';
 import { showToast } from '../../context/ToastContext';
+import {
+  searchLocations,
+  reverseGeocode,
+  getEmbeddedMapUrl,
+  openInGoogleMaps,
+  shareSiteLocation,
+  LocationSuggestion,
+} from '../../utils/locationSearch';
 
 export interface SiteDocument {
   id: string;
@@ -34,9 +42,17 @@ export interface SiteDocument {
   dataUrl?: string;
 }
 
+export interface WorkRateItem {
+  id: string;
+  itemName: string;
+  rate: string;
+  unit: string;
+}
+
 export interface SiteMetadata {
   userNotes: string;
   documents: SiteDocument[];
+  workRates?: WorkRateItem[];
   gstin?: string;
   state?: string;
   stateCode?: string;
@@ -119,6 +135,7 @@ export function parseSiteNotesAndDocs(rawNotes: string = ''): SiteMetadata {
     return {
       userNotes: '',
       documents: [],
+      workRates: [],
       gstin: '',
       state: '',
       stateCode: '',
@@ -135,6 +152,7 @@ export function parseSiteNotesAndDocs(rawNotes: string = ''): SiteMetadata {
       return {
         userNotes,
         documents: (parsed.documents || []) as SiteDocument[],
+        workRates: (parsed.workRates || []) as WorkRateItem[],
         gstin: parsed.gstin || '',
         state: parsed.state || '',
         stateCode: parsed.stateCode || '',
@@ -155,6 +173,7 @@ export function parseSiteNotesAndDocs(rawNotes: string = ''): SiteMetadata {
         return {
           userNotes,
           documents: parsed as SiteDocument[],
+          workRates: [],
           gstin: '',
           state: '',
           stateCode: '',
@@ -169,6 +188,7 @@ export function parseSiteNotesAndDocs(rawNotes: string = ''): SiteMetadata {
   return {
     userNotes: rawNotes.trim(),
     documents: [],
+    workRates: [],
     gstin: '',
     state: '',
     stateCode: '',
@@ -182,7 +202,8 @@ export function serializeSiteNotesAndDocs(
   gstin?: string,
   state?: string,
   stateCode?: string,
-  businessName?: string
+  businessName?: string,
+  workRates?: WorkRateItem[]
 ): string {
   const cleanNotes = userNotes.trim();
   const metaObj: Record<string, any> = {};
@@ -196,6 +217,16 @@ export function serializeSiteNotesAndDocs(
       size: d.size || undefined,
       refNo: d.refNo || undefined,
       terms: d.terms || undefined,
+    }));
+  }
+
+  const cleanRates = (workRates || []).filter((r) => r.itemName.trim() || r.rate.trim());
+  if (cleanRates.length > 0) {
+    metaObj.workRates = cleanRates.map((r) => ({
+      id: r.id,
+      itemName: r.itemName.trim(),
+      rate: r.rate.trim(),
+      unit: r.unit.trim() || 'sq ft',
     }));
   }
 
@@ -258,6 +289,13 @@ export function SiteFormModal({
   const [ownerName, setOwnerName] = useState(activeSpec.initial.owner_name || '');
   const [phone, setPhone] = useState(activeSpec.initial.phone || '');
   const [address, setAddress] = useState(activeSpec.initial.address || '');
+  const [geoLat, setGeoLat] = useState(activeSpec.initial.geo_lat || '');
+  const [geoLng, setGeoLng] = useState(activeSpec.initial.geo_lng || '');
+  const [locationSuggestions, setLocationSuggestions] = useState<LocationSuggestion[]>([]);
+  const [searchingLocation, setSearchingLocation] = useState(false);
+  const [locatingGps, setLocatingGps] = useState(false);
+  const [showLocationDropdown, setShowLocationDropdown] = useState(false);
+  const suppressAddressRef = useRef<string | null>(activeSpec.initial.address || null);
 
   // Contract & Pricing fields
   const [workType, setWorkType] = useState<'LABOUR' | 'MATERIAL'>(
@@ -271,7 +309,11 @@ export function SiteFormModal({
       ? activeSpec.initial.contract_amount
       : ''
   );
-  const [quantity, setQuantity] = useState(activeSpec.initial.quantity || '1');
+  const [quantity, setQuantity] = useState(
+    activeSpec.initial.quantity && Number(activeSpec.initial.quantity) > 0
+      ? String(activeSpec.initial.quantity)
+      : ''
+  );
   const [unit, setUnit] = useState(
     activeSpec.initial.unit || (pricing === 'DAILY' ? 'days' : 'sq ft')
   );
@@ -280,6 +322,25 @@ export function SiteFormModal({
       ? activeSpec.initial.unit_rate
       : ''
   );
+  const [workRates, setWorkRates] = useState<WorkRateItem[]>(() => {
+    if (initialData.workRates && initialData.workRates.length > 0) {
+      return initialData.workRates;
+    }
+    if (activeSpec.initial.pricing === 'UNIT' && Number(activeSpec.initial.unit_rate || 0) > 0) {
+      return [
+        {
+          id: 'rate_1',
+          itemName: 'Work',
+          rate: String(activeSpec.initial.unit_rate),
+          unit: activeSpec.initial.unit || 'sq ft',
+        },
+      ];
+    }
+    return [];
+  });
+  const [draftRateName, setDraftRateName] = useState('');
+  const [draftRateAmount, setDraftRateAmount] = useState('');
+  const [draftRateUnit, setDraftRateUnit] = useState('sq ft');
 
   // Timeline & Status
   const [status, setStatus] = useState(activeSpec.initial.status || 'ONGOING');
@@ -326,6 +387,85 @@ export function SiteFormModal({
   const [newDocTerms, setNewDocTerms] = useState('');
 
   const [localError, setLocalError] = useState('');
+
+  // Debounced live address autocomplete while typing
+  useEffect(() => {
+    if (suppressAddressRef.current !== null && suppressAddressRef.current === address) {
+      setSearchingLocation(false);
+      return;
+    }
+    const q = address.trim();
+    if (q.length < 3) {
+      setSearchingLocation(false);
+      setLocationSuggestions([]);
+      setShowLocationDropdown(false);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      if (cancelled) return;
+      setSearchingLocation(true);
+      try {
+        const results = await searchLocations(q);
+        if (!cancelled) {
+          setLocationSuggestions(results);
+          setShowLocationDropdown(results.length > 0);
+        }
+      } finally {
+        if (!cancelled) {
+          setSearchingLocation(false);
+        }
+      }
+    }, 380);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      setSearchingLocation(false);
+    };
+  }, [address]);
+
+  const handleSelectLocationSuggestion = (item: LocationSuggestion) => {
+    suppressAddressRef.current = item.label;
+    setSearchingLocation(false);
+    setAddress(item.label);
+    setGeoLat(String(item.lat));
+    setGeoLng(String(item.lng));
+    setShowLocationDropdown(false);
+    setLocationSuggestions([]);
+  };
+
+  const handleUseCurrentLocation = () => {
+    if (locatingGps) return;
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      showToast('Location GPS is not supported on this device/browser.', 'e');
+      return;
+    }
+
+    setLocatingGps(true);
+    setSearchingLocation(false);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        setGeoLat(String(lat));
+        setGeoLng(String(lng));
+        setShowLocationDropdown(false);
+        const readableAddress = await reverseGeocode(lat, lng);
+        suppressAddressRef.current = readableAddress;
+        setSearchingLocation(false);
+        setAddress(readableAddress);
+        setLocatingGps(false);
+        showToast('Current site location captured!', 's');
+      },
+      (err) => {
+        setLocatingGps(false);
+        showToast(err?.message || 'Unable to fetch GPS location. Please allow location permission.', 'e');
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
 
   const handleGstinChange = (text: string) => {
     const clean = text.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15);
@@ -520,23 +660,28 @@ export function SiteFormModal({
     }
 
     if (pricing === 'FIXED') {
-      if (!contractAmount.trim() || isNaN(parseFloat(contractAmount)) || parseFloat(contractAmount) < 0) {
+      if (contractAmount.trim() && (isNaN(parseFloat(contractAmount)) || parseFloat(contractAmount) < 0)) {
         showToast(
-          isHi ? 'कृपया कुल ठेका राशि (₹) दर्ज करें' : 'Please enter contract amount',
+          isHi ? 'कृपया सही ठेका राशि (₹) दर्ज करें' : 'Please enter a valid contract amount',
+          'e'
+        );
+        return;
+      }
+    } else if (pricing === 'DAILY') {
+      if (unitRate.trim() && (isNaN(parseFloat(unitRate)) || parseFloat(unitRate) < 0)) {
+        showToast(isHi ? 'कृपया सही दैनिक रेट (₹) दर्ज करें' : 'Please enter a valid daily rate', 'e');
+        return;
+      }
+      if (quantity.trim() && (isNaN(parseFloat(quantity)) || parseFloat(quantity) < 0)) {
+        showToast(
+          isHi ? 'कृपया सही दिन दर्ज करें' : 'Please enter valid days',
           'e'
         );
         return;
       }
     } else {
-      if (!unitRate.trim() || isNaN(parseFloat(unitRate)) || parseFloat(unitRate) <= 0) {
-        showToast(isHi ? 'कृपया सही रेट (₹) दर्ज करें' : 'Please enter a valid rate', 'e');
-        return;
-      }
-      if (!quantity.trim() || isNaN(parseFloat(quantity)) || parseFloat(quantity) <= 0) {
-        showToast(
-          isHi ? 'कृपया मात्रा या दिन दर्ज करें' : 'Please enter quantity or working days',
-          'e'
-        );
+      if (draftRateAmount.trim() && (isNaN(parseFloat(draftRateAmount)) || parseFloat(draftRateAmount) < 0)) {
+        showToast(isHi ? 'कृपया सही रेट (₹) दर्ज करें' : 'Please enter a valid item rate', 'e');
         return;
       }
     }
@@ -559,13 +704,44 @@ export function SiteFormModal({
       }
     }
 
+    const pendingDraftRate: WorkRateItem[] =
+      pricing === 'UNIT' && (draftRateName.trim() || draftRateAmount.trim())
+        ? [
+            {
+              id: `rate_${Date.now()}`,
+              itemName: draftRateName.trim() || 'Work',
+              rate: draftRateAmount.trim() || '0',
+              unit: draftRateUnit,
+            },
+          ]
+        : [];
+
+    const activeWorkRates =
+      pricing === 'UNIT'
+        ? [...workRates, ...pendingDraftRate].filter((r) => r.itemName.trim() || r.rate.trim())
+        : [];
+    const primaryRateItem = activeWorkRates.find((r) => parseFloat(r.rate) > 0) || activeWorkRates[0];
+    const resolvedUnitRate =
+      pricing === 'FIXED'
+        ? '0'
+        : pricing === 'UNIT'
+          ? (primaryRateItem?.rate.trim() || unitRate.trim() || '0')
+          : (unitRate.trim() || '0');
+    const resolvedUnit =
+      pricing === 'DAILY'
+        ? 'days'
+        : pricing === 'UNIT'
+          ? (primaryRateItem?.unit || unit.trim() || 'sq ft')
+          : 'job';
+
     const finalNotes = serializeSiteNotesAndDocs(
       notes,
       documents,
       isGstRegistered ? gstin : '',
       isGstRegistered ? selectedState : '',
       isGstRegistered ? selectedStateCode : '',
-      isGstRegistered ? businessName : ''
+      isGstRegistered ? businessName : '',
+      activeWorkRates
     );
 
     const payload: Record<string, string> = {
@@ -573,13 +749,15 @@ export function SiteFormModal({
       owner_name: ownerName.trim(),
       phone: phone.trim(),
       address: address.trim(),
+      geo_lat: geoLat.trim(),
+      geo_lng: geoLng.trim(),
       work_type: workType,
       pricing,
       contract_amount:
-        pricing === 'FIXED' ? contractAmount.trim() : String(effectiveContractAmount),
-      quantity: quantity.trim() || '1',
-      unit: unit.trim() || (pricing === 'DAILY' ? 'days' : 'job'),
-      unit_rate: pricing === 'FIXED' ? '0' : unitRate.trim(),
+        pricing === 'FIXED' ? (contractAmount.trim() || '0') : String(effectiveContractAmount),
+      quantity: pricing === 'UNIT' && activeWorkRates.length > 1 ? '0' : (quantity.trim() || '0'),
+      unit: resolvedUnit,
+      unit_rate: resolvedUnitRate,
       remaining_estimate: remainingEstimate.trim() || '0',
       start_date: startDate.trim(),
       end_date: endDate.trim(),
@@ -690,7 +868,7 @@ export function SiteFormModal({
             </View>
           </View>
 
-          {/* Location */}
+          {/* Location with Live Search, Current GPS & Map Preview */}
           <View style={styles.fieldGroup}>
             <Text style={styles.fieldLabel}>
               {isHi ? 'पता / लोकेशन' : 'Site Location'}{' '}
@@ -700,12 +878,140 @@ export function SiteFormModal({
               <AppIcon name="location-outline" size={16} color="#94A3B8" />
               <TextInput
                 value={address}
-                onChangeText={setAddress}
-                placeholder={isHi ? 'उदा. मालवीय नगर, जयपुर' : 'e.g. Malviya Nagar, Jaipur'}
+                onChangeText={(val) => {
+                  suppressAddressRef.current = null;
+                  setAddress(val);
+                  if (!val.trim()) {
+                    setGeoLat('');
+                    setGeoLng('');
+                  }
+                }}
+                placeholder={isHi ? 'पता लिखें (मैप सुझाव दिखेंगे)...' : 'Type address for map suggestions...'}
                 placeholderTextColor="#94A3B8"
                 style={styles.textInput}
               />
+              {searchingLocation ? (
+                <ActivityIndicator size="small" color="#2563EB" />
+              ) : address.trim().length > 0 ? (
+                <Pressable
+                  onPress={() => {
+                    suppressAddressRef.current = '';
+                    setSearchingLocation(false);
+                    setAddress('');
+                    setGeoLat('');
+                    setGeoLng('');
+                    setLocationSuggestions([]);
+                    setShowLocationDropdown(false);
+                  }}
+                  hitSlop={8}
+                >
+                  <AppIcon name="close-circle" size={16} color="#94A3B8" />
+                </Pressable>
+              ) : null}
             </View>
+
+            {/* Live Map Address Autocomplete Dropdown */}
+            {showLocationDropdown && locationSuggestions.length > 0 ? (
+              <View style={styles.dropdownPanel}>
+                {locationSuggestions.map((item) => (
+                  <Pressable
+                    key={item.id}
+                    onPress={() => handleSelectLocationSuggestion(item)}
+                    style={({ pressed }) => [
+                      styles.locationSuggestionRow,
+                      pressed && { backgroundColor: '#EFF6FF' },
+                    ]}
+                  >
+                    <AppIcon name="location" size={15} color="#2563EB" />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.locationSuggestionTitle} numberOfLines={1}>
+                        {item.label}
+                      </Text>
+                      {item.sublabel ? (
+                        <Text style={styles.locationSuggestionSub} numberOfLines={1}>
+                          {item.sublabel}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+
+            {/* Map Action Buttons */}
+            <View style={styles.locationActionsRow}>
+              <Pressable
+                onPress={handleUseCurrentLocation}
+                disabled={locatingGps}
+                style={({ pressed }) => [
+                  styles.locationChipBtn,
+                  pressed && { opacity: 0.75 },
+                ]}
+              >
+                {locatingGps ? (
+                  <ActivityIndicator size="small" color="#2563EB" />
+                ) : (
+                  <AppIcon name="locate-outline" size={14} color="#2563EB" />
+                )}
+                <Text style={styles.locationChipText}>
+                  {locatingGps
+                    ? 'Getting GPS...'
+                    : isHi
+                      ? 'वर्तमान लोकेशन'
+                      : 'Use Current Location'}
+                </Text>
+              </Pressable>
+
+              {(geoLat && geoLng) || address.trim() ? (
+                <>
+                  <Pressable
+                    onPress={() => openInGoogleMaps(address, geoLat, geoLng)}
+                    style={({ pressed }) => [
+                      styles.locationChipBtn,
+                      styles.locationChipSuccess,
+                      pressed && { opacity: 0.75 },
+                    ]}
+                  >
+                    <AppIcon name="map-outline" size={14} color="#0D8A58" />
+                    <Text style={[styles.locationChipText, { color: '#0D8A58' }]}>
+                      {isHi ? 'मैप खोलें' : 'Open Map'}
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() =>
+                      shareSiteLocation({
+                        siteName: name.trim() || 'Work Site',
+                        address: address.trim(),
+                        lat: geoLat,
+                        lng: geoLng,
+                      })
+                    }
+                    style={({ pressed }) => [
+                      styles.locationChipBtn,
+                      pressed && { opacity: 0.75 },
+                    ]}
+                  >
+                    <AppIcon name="share-social-outline" size={14} color="#2563EB" />
+                    <Text style={styles.locationChipText}>
+                      {isHi ? 'शेयर करें' : 'Share'}
+                    </Text>
+                  </Pressable>
+                </>
+              ) : null}
+            </View>
+
+            {/* Live Embedded Map Preview when Coordinates Selected */}
+            {Platform.OS === 'web' && geoLat && geoLng ? (
+              <View style={styles.mapPreviewWrap}>
+                <iframe
+                  title="Site Location Map"
+                  src={getEmbeddedMapUrl(geoLat, geoLng)}
+                  style={{ width: '100%', height: 165, border: 0, display: 'block' }}
+                  loading="lazy"
+                />
+              </View>
+            ) : null}
           </View>
 
           {/* GST Registered Toggle & GSTIN (Visible upfront inside Client Details) */}
@@ -908,14 +1214,15 @@ export function SiteFormModal({
           {pricing === 'FIXED' ? (
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>
-                {isHi ? 'कुल ठेका राशि' : 'Contract Amount'} <Text style={styles.req}>*</Text>
+                {isHi ? 'कुल ठेका राशि' : 'Contract Amount'}{' '}
+                <Text style={styles.optionalTag}>({isHi ? 'वैकल्पिक' : 'Optional'})</Text>
               </Text>
               <View style={styles.inputBox}>
                 <Text style={styles.rupeeSign}>₹</Text>
                 <TextInput
                   value={contractAmount}
                   onChangeText={(t) => setContractAmount(t.replace(/[^0-9.]/g, ''))}
-                  placeholder="150000"
+                  placeholder="Optional (e.g. 150000)"
                   placeholderTextColor="#94A3B8"
                   style={[styles.textInput, styles.amountInput]}
                   keyboardType="decimal-pad"
@@ -927,26 +1234,127 @@ export function SiteFormModal({
                 ) : null}
               </View>
             </View>
+          ) : pricing === 'UNIT' ? (
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>
+                {isHi ? 'काम और रेट जोड़ें (Plaster, Chinai, Putti...)' : 'Add Work Rate (Plaster, Chinai, Putti...)'}
+              </Text>
+
+              {/* Single Compact Input Row */}
+              <View style={styles.rateItemTopRow}>
+                <View style={[styles.inputBox, { flex: 1.4 }]}>
+                  <TextInput
+                    value={draftRateName}
+                    onChangeText={setDraftRateName}
+                    placeholder="e.g. Plaster"
+                    placeholderTextColor="#94A3B8"
+                    style={styles.textInput}
+                  />
+                </View>
+                <View style={[styles.inputBox, { flex: 0.9 }]}>
+                  <Text style={styles.rupeeSign}>₹</Text>
+                  <TextInput
+                    value={draftRateAmount}
+                    onChangeText={(val) => setDraftRateAmount(val.replace(/[^0-9.]/g, ''))}
+                    placeholder="Rate"
+                    placeholderTextColor="#94A3B8"
+                    style={[styles.textInput, styles.amountInput]}
+                    keyboardType="decimal-pad"
+                  />
+                </View>
+                <Pressable
+                  onPress={() => {
+                    if (!draftRateName.trim() && !draftRateAmount.trim()) {
+                      showToast(isHi ? 'कृपया काम का नाम या रेट लिखें' : 'Enter work name or rate to add', 'e');
+                      return;
+                    }
+                    setWorkRates((prev) => [
+                      ...prev,
+                      {
+                        id: `rate_${Date.now()}`,
+                        itemName: draftRateName.trim() || 'Work',
+                        rate: draftRateAmount.trim() || '0',
+                        unit: draftRateUnit,
+                      },
+                    ]);
+                    setDraftRateName('');
+                    setDraftRateAmount('');
+                  }}
+                  style={styles.addRatePrimaryBtn}
+                >
+                  <AppIcon name="add" size={16} color="#FFFFFF" />
+                  <Text style={styles.addRatePrimaryBtnText}>
+                    {isHi ? 'जोड़ें' : 'Add'}
+                  </Text>
+                </Pressable>
+              </View>
+
+              {/* Single Shared Unit Selector */}
+              <View style={styles.unitChipsRow}>
+                {COMMON_UNITS.map((u) => {
+                  const active = draftRateUnit === u.value;
+                  return (
+                    <Pressable
+                      key={u.value}
+                      onPress={() => setDraftRateUnit(u.value)}
+                      style={[styles.unitChip, active && styles.unitChipActive]}
+                    >
+                      <Text style={[styles.unitChipText, active && styles.unitChipTextActive]}>
+                        {u.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              {/* Compact List of Added Rates */}
+              {workRates.length > 0 ? (
+                <View style={styles.addedRatesList}>
+                  {workRates.map((item) => (
+                    <View key={item.id} style={styles.addedRateRow}>
+                      <Text style={styles.addedRateName} numberOfLines={1}>
+                        {item.itemName || 'Work'}
+                      </Text>
+                      <Text style={styles.addedRateValue}>
+                        ₹{item.rate || '0'} / {item.unit}
+                      </Text>
+                      <Pressable
+                        onPress={() =>
+                          setWorkRates((prev) => prev.filter((r) => r.id !== item.id))
+                        }
+                        hitSlop={8}
+                        style={styles.addedRateDelete}
+                      >
+                        <AppIcon name="close" size={14} color="#DC2626" />
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+
+              <View style={styles.pendingMeasureStrip}>
+                <AppIcon name="calculator-outline" size={14} color="#B45309" />
+                <Text style={styles.pendingMeasureText}>
+                  {isHi
+                    ? 'रेट सेव कर लें — अंतिम नाप और बिलिंग बाद में बिलिंग मॉड्यूल से बनेगी।'
+                    : 'Save item-wise rates now — final measurement & billing will happen in the Billing module.'}
+                </Text>
+              </View>
+            </View>
           ) : (
             <View style={styles.fieldGroup}>
               <View style={styles.twoColRow}>
                 <View style={{ flex: 1, gap: 5 }}>
                   <Text style={styles.fieldLabel}>
-                    {pricing === 'UNIT'
-                      ? isHi
-                        ? 'रेट / यूनिट'
-                        : 'Rate / Unit'
-                      : isHi
-                        ? 'दैनिक रेट'
-                        : 'Daily Rate'}{' '}
-                    <Text style={styles.req}>*</Text>
+                    {isHi ? 'दैनिक रेट' : 'Daily Rate'}{' '}
+                    <Text style={styles.optionalTag}>({isHi ? 'वैकल्पिक' : 'Optional'})</Text>
                   </Text>
                   <View style={styles.inputBox}>
                     <Text style={styles.rupeeSign}>₹</Text>
                     <TextInput
                       value={unitRate}
                       onChangeText={(t) => setUnitRate(t.replace(/[^0-9.]/g, ''))}
-                      placeholder={pricing === 'UNIT' ? '150' : '800'}
+                      placeholder="800"
                       placeholderTextColor="#94A3B8"
                       style={[styles.textInput, styles.amountInput]}
                       keyboardType="decimal-pad"
@@ -956,20 +1364,13 @@ export function SiteFormModal({
 
                 <View style={{ flex: 1, gap: 5 }}>
                   <Text style={styles.fieldLabel}>
-                    {pricing === 'UNIT'
-                      ? isHi
-                        ? 'कुल मात्रा'
-                        : 'Quantity'
-                      : isHi
-                        ? 'अनुमानित दिन'
-                        : 'Est. Days'}{' '}
-                    <Text style={styles.req}>*</Text>
+                    {isHi ? 'अनुमानित दिन' : 'Days (Optional)'}
                   </Text>
                   <View style={styles.inputBox}>
                     <TextInput
                       value={quantity}
                       onChangeText={(t) => setQuantity(t.replace(/[^0-9.]/g, ''))}
-                      placeholder={pricing === 'UNIT' ? '1200' : '30'}
+                      placeholder="Optional"
                       placeholderTextColor="#94A3B8"
                       style={[styles.textInput, styles.amountInput]}
                       keyboardType="decimal-pad"
@@ -978,33 +1379,25 @@ export function SiteFormModal({
                 </View>
               </View>
 
-              {pricing === 'UNIT' ? (
-                <View style={styles.unitChipsRow}>
-                  {COMMON_UNITS.map((u) => {
-                    const active = unit === u.value;
-                    return (
-                      <Pressable
-                        key={u.value}
-                        onPress={() => setUnit(u.value)}
-                        style={[styles.unitChip, active && styles.unitChipActive]}
-                      >
-                        <Text style={[styles.unitChipText, active && styles.unitChipTextActive]}>
-                          {u.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
+              {Number(quantity) > 0 ? (
+                <View style={styles.calcStrip}>
+                  <Text style={styles.calcFormula}>
+                    {quantity} days × ₹{unitRate || '0'}
+                  </Text>
+                  <Text style={styles.calcResult}>
+                    ₹{effectiveContractAmount.toLocaleString('en-IN')}
+                  </Text>
                 </View>
-              ) : null}
-
-              <View style={styles.calcStrip}>
-                <Text style={styles.calcFormula}>
-                  {quantity || '0'} {pricing === 'DAILY' ? 'days' : unit} × ₹{unitRate || '0'}
-                </Text>
-                <Text style={styles.calcResult}>
-                  ₹{effectiveContractAmount.toLocaleString('en-IN')}
-                </Text>
-              </View>
+              ) : (
+                <View style={styles.pendingMeasureStrip}>
+                  <AppIcon name="calculator-outline" size={14} color="#B45309" />
+                  <Text style={styles.pendingMeasureText}>
+                    {isHi
+                      ? `रेट ₹${unitRate || '0'} / दिन सेव होगा — अंतिम बिल बाद में बनेगा।`
+                      : `Rate ₹${unitRate || '0'} / day saved — final amount will calculate at billing.`}
+                  </Text>
+                </View>
+              )}
             </View>
           )}
         </View>
@@ -2020,5 +2413,128 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 10,
     marginTop: 4,
+  },
+  locationSuggestionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  locationSuggestionTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#0F172A',
+  },
+  locationSuggestionSub: {
+    fontSize: 11.5,
+    color: '#64748B',
+    marginTop: 1,
+  },
+  locationActionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 4,
+  },
+  locationChipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderRadius: 9,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  locationChipSuccess: {
+    backgroundColor: '#E6F4EA',
+    borderColor: '#A7F3D0',
+  },
+  locationChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#2563EB',
+  },
+  mapPreviewWrap: {
+    marginTop: 6,
+    borderRadius: 12,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#F8FAFC',
+  },
+  pendingMeasureStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+  },
+  pendingMeasureText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#92400E',
+    lineHeight: 16,
+  },
+  rateItemTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  addRatePrimaryBtn: {
+    height: 44,
+    paddingHorizontal: 13,
+    borderRadius: 10,
+    backgroundColor: '#2563EB',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  addRatePrimaryBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  addedRatesList: {
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    backgroundColor: '#F8FAFC',
+    overflow: 'hidden',
+  },
+  addedRateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+  },
+  addedRateName: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  addedRateValue: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#2563EB',
+  },
+  addedRateDelete: {
+    padding: 4,
+    borderRadius: 6,
+    backgroundColor: '#FEE2E2',
   },
 });

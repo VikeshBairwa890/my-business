@@ -23,6 +23,7 @@ import { money, siteSummary } from '../../finance';
 import { parseSiteNotesAndDocs } from '../../components/sites/SiteFormModal';
 import { downloadSiteDocument, viewSiteDocument } from '../../report';
 import { useLanguage } from '../../i18n';
+import { openInGoogleMaps, shareSiteLocation } from '../../utils/locationSearch';
 
 interface SitesPageProps {
   data: Snapshot;
@@ -127,7 +128,7 @@ export function SitesPage({
   // Render Single Site Details View
   if (site) {
     const f = siteSummary(site, data.attendance, data.entries);
-    const { userNotes, documents, gstin, state, stateCode, businessName } =
+    const { userNotes, documents, workRates = [], gstin, state, stateCode, businessName } =
       parseSiteNotesAndDocs(site.notes || '');
     const noteLines = userNotes
       ? userNotes.split('\n').filter((l) => l.trim().length > 0)
@@ -135,6 +136,10 @@ export function SitesPage({
     const isLongNotes = noteLines.length > 4 || userNotes.length > 250;
 
     const statusTheme = getSiteStatusTheme(site.status);
+    const isPendingMeasurement = site.pricing !== 'FIXED' && Number(site.quantity || 0) <= 0;
+    const rateInRupees = Math.round(Number(site.unit_rate || 0) / 100);
+    const unitLabel = site.pricing === 'DAILY' ? 'day' : (site.unit || 'unit');
+    const hasLocation = Boolean(site.address || (site.geo_lat != null && site.geo_lng != null));
     const statusBadgeLabel =
       site.status === 'ONGOING'
         ? t('active', 'Active')
@@ -280,9 +285,9 @@ export function SitesPage({
                     {' · '}
                     {site.pricing === 'FIXED'
                       ? 'Fixed Lumpsum'
-                      : site.pricing === 'UNIT'
-                        ? 'Unit Rate'
-                        : 'Daily'}
+                      : isPendingMeasurement
+                        ? `₹${rateInRupees.toLocaleString('en-IN')}/${unitLabel} (Qty Pending)`
+                        : `${Number(site.quantity)} ${unitLabel} × ₹${rateInRupees.toLocaleString('en-IN')}`}
                   </Text>
                 </View>
 
@@ -311,6 +316,89 @@ export function SitesPage({
                   </View>
                 ) : null}
               </View>
+
+              {/* Saved Item-wise Work Rates (for future Billing module) */}
+              {workRates.length > 0 ? (
+                <View style={styles.workRatesCard}>
+                  <Text style={styles.workRatesTitle}>
+                    {lang === 'hi' ? 'तय काम और रेट' : 'Agreed Work Rates'}
+                  </Text>
+                  <View style={styles.workRatesWrap}>
+                    {workRates.map((r) => (
+                      <View key={r.id} style={styles.workRateChip}>
+                        <Text style={styles.workRateChipText}>
+                          {r.itemName || 'Work'}: ₹{r.rate || '0'}/{r.unit || 'sq ft'}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              ) : null}
+
+              {/* Map & Share Location Actions for Workers */}
+              {hasLocation ? (
+                <View style={styles.siteLocActionsRow}>
+                  <Pressable
+                    onPress={() => openInGoogleMaps(site.address, site.geo_lat, site.geo_lng)}
+                    style={({ pressed }) => [
+                      styles.siteLocBtn,
+                      pressed && { opacity: 0.75 },
+                    ]}
+                  >
+                    <AppIcon name="map-outline" size={14} color="#0D8A58" />
+                    <Text style={[styles.siteLocBtnText, { color: '#0D8A58' }]}>
+                      {lang === 'hi' ? 'मैप देखें' : 'Open Map'}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() =>
+                      shareSiteLocation({
+                        siteName: site.name,
+                        address: site.address,
+                        lat: site.geo_lat,
+                        lng: site.geo_lng,
+                      })
+                    }
+                    style={({ pressed }) => [
+                      styles.siteLocBtn,
+                      styles.siteLocShareBtn,
+                      pressed && { opacity: 0.75 },
+                    ]}
+                  >
+                    <AppIcon name="share-social-outline" size={14} color="#2563EB" />
+                    <Text style={styles.siteLocBtnText}>
+                      {lang === 'hi' ? 'वर्कर को लोकेशन भेजें' : 'Share Location to Worker'}
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+
+              {/* Pending Measurement / Final Billing Callout */}
+              {isPendingMeasurement ? (
+                <View style={styles.pendingBillingCard}>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={styles.pendingBillingTitle}>
+                      {lang === 'hi' ? 'नाप / फाइनल बिलिंग बाकी है' : 'Final Measurement Pending'}
+                    </Text>
+                    <Text style={styles.pendingBillingSub}>
+                      {lang === 'hi'
+                        ? `रेट: ₹${rateInRupees.toLocaleString('en-IN')}/${unitLabel} • काम पूरा होने पर मात्रा दर्ज करें`
+                        : `Rate: ₹${rateInRupees.toLocaleString('en-IN')}/${unitLabel} • Enter final qty at billing`}
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() => onEditSite(site)}
+                    style={({ pressed }) => [
+                      styles.pendingBillingBtn,
+                      pressed && { opacity: 0.85 },
+                    ]}
+                  >
+                    <Text style={styles.pendingBillingBtnText}>
+                      {lang === 'hi' ? 'नाप दर्ज करें' : 'Add Qty'}
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
 
               {/* Contract Terms & Notes Section */}
               {userNotes ? (
@@ -354,100 +442,102 @@ export function SitesPage({
               ) : null}
             </View>
 
-            {/* Financial Stat Cards - Simple 1-Row Compact Cards */}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.metricsRow}
-            >
-              {/* Card 1: Agreed Contract */}
-              <View style={[styles.miniMetricCard, styles.miniMetricContract]}>
-                <View style={styles.miniMetricTop}>
-                  <AppIcon name="business-outline" size={13} color="#2563EB" />
-                  <Text style={styles.miniMetricLabel} numberOfLines={1}>
-                    {lang === 'hi' ? 'कुल ठेका' : 'Contract'}
+            {/* Financial Stat Cards - Clean 2x2 Grid (2 cards per row) */}
+            <View style={styles.metricsGrid}>
+              <View style={styles.metricsGridRow}>
+                {/* Card 1: Agreed Contract */}
+                <View style={[styles.miniMetricCard, styles.miniMetricContract]}>
+                  <View style={styles.miniMetricTop}>
+                    <AppIcon name="business-outline" size={14} color="#2563EB" />
+                    <Text style={styles.miniMetricLabel} numberOfLines={1}>
+                      {lang === 'hi' ? 'कुल ठेका' : 'Contract'}
+                    </Text>
+                  </View>
+                  <Text style={styles.miniMetricValue} numberOfLines={1}>
+                    {isPendingMeasurement
+                      ? `₹${rateInRupees.toLocaleString('en-IN')}/${unitLabel}`
+                      : money(f.contract)}
                   </Text>
                 </View>
-                <Text style={styles.miniMetricValue} numberOfLines={1}>
-                  {money(f.contract)}
-                </Text>
-              </View>
 
-              {/* Card 2: Received */}
-              <View style={[styles.miniMetricCard, styles.miniMetricReceived]}>
-                <View style={styles.miniMetricTop}>
-                  <AppIcon name="cash-outline" size={13} color="#16A34A" />
-                  <Text style={[styles.miniMetricLabel, { color: '#15803D' }]} numberOfLines={1}>
-                    {lang === 'hi' ? 'प्राप्त हुआ' : 'Received'}
+                {/* Card 2: Received */}
+                <View style={[styles.miniMetricCard, styles.miniMetricReceived]}>
+                  <View style={styles.miniMetricTop}>
+                    <AppIcon name="cash-outline" size={14} color="#16A34A" />
+                    <Text style={[styles.miniMetricLabel, { color: '#15803D' }]} numberOfLines={1}>
+                      {lang === 'hi' ? 'प्राप्त हुआ' : 'Received'}
+                    </Text>
+                  </View>
+                  <Text style={[styles.miniMetricValue, { color: '#16A34A' }]} numberOfLines={1}>
+                    {money(f.received)}
                   </Text>
                 </View>
-                <Text style={[styles.miniMetricValue, { color: '#16A34A' }]} numberOfLines={1}>
-                  {money(f.received)}
-                </Text>
               </View>
 
-              {/* Card 3: Client Balance */}
-              <View style={[styles.miniMetricCard, f.ownerBalance > 0 ? styles.miniMetricPending : styles.miniMetricSettled]}>
-                <View style={styles.miniMetricTop}>
-                  <AppIcon
-                    name="wallet-outline"
-                    size={13}
-                    color={f.ownerBalance > 0 ? '#D97706' : '#16A34A'}
-                  />
+              <View style={styles.metricsGridRow}>
+                {/* Card 3: Client Balance */}
+                <View style={[styles.miniMetricCard, f.ownerBalance > 0 ? styles.miniMetricPending : styles.miniMetricSettled]}>
+                  <View style={styles.miniMetricTop}>
+                    <AppIcon
+                      name="wallet-outline"
+                      size={14}
+                      color={f.ownerBalance > 0 ? '#D97706' : '#16A34A'}
+                    />
+                    <Text
+                      style={[
+                        styles.miniMetricLabel,
+                        { color: f.ownerBalance > 0 ? '#92400E' : '#15803D' },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {f.ownerBalance < 0
+                        ? (lang === 'hi' ? 'ज्यादा मिला' : 'Overpaid')
+                        : (lang === 'hi' ? 'लेना बाकी' : 'Balance Due')}
+                    </Text>
+                  </View>
                   <Text
                     style={[
-                      styles.miniMetricLabel,
-                      { color: f.ownerBalance > 0 ? '#92400E' : '#15803D' },
+                      styles.miniMetricValue,
+                      { color: f.ownerBalance > 0 ? '#B45309' : '#15803D' },
                     ]}
                     numberOfLines={1}
                   >
-                    {f.ownerBalance < 0
-                      ? (lang === 'hi' ? 'ज्यादा मिला' : 'Overpaid')
-                      : (lang === 'hi' ? 'लेना बाकी' : 'Balance Due')}
+                    {money(Math.abs(f.ownerBalance))}
                   </Text>
                 </View>
-                <Text
-                  style={[
-                    styles.miniMetricValue,
-                    { color: f.ownerBalance > 0 ? '#B45309' : '#15803D' },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {money(Math.abs(f.ownerBalance))}
-                </Text>
-              </View>
 
-              {/* Card 4: Margin */}
-              <View style={[styles.miniMetricCard, f.profit >= 0 ? styles.miniMetricProfit : styles.miniMetricLoss]}>
-                <View style={styles.miniMetricTop}>
-                  <AppIcon
-                    name={f.profit >= 0 ? 'trending-up' : 'trending-down'}
-                    size={13}
-                    color={f.profit >= 0 ? '#16A34A' : '#DC2626'}
-                  />
+                {/* Card 4: Margin */}
+                <View style={[styles.miniMetricCard, f.profit >= 0 ? styles.miniMetricProfit : styles.miniMetricLoss]}>
+                  <View style={styles.miniMetricTop}>
+                    <AppIcon
+                      name={f.profit >= 0 ? 'trending-up' : 'trending-down'}
+                      size={14}
+                      color={f.profit >= 0 ? '#16A34A' : '#DC2626'}
+                    />
+                    <Text
+                      style={[
+                        styles.miniMetricLabel,
+                        { color: f.profit >= 0 ? '#15803D' : '#991B1B' },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {f.final
+                        ? (lang === 'hi' ? 'अंतिम बचत' : 'Final Margin')
+                        : (lang === 'hi' ? 'अनुमानित बचत' : 'Est. Margin')}
+                    </Text>
+                  </View>
                   <Text
                     style={[
-                      styles.miniMetricLabel,
-                      { color: f.profit >= 0 ? '#15803D' : '#991B1B' },
+                      styles.miniMetricValue,
+                      { color: f.profit >= 0 ? '#16A34A' : '#DC2626' },
                     ]}
                     numberOfLines={1}
                   >
-                    {f.final
-                      ? (lang === 'hi' ? 'अंतिम बचत' : 'Final Margin')
-                      : (lang === 'hi' ? 'अनुमानित बचत' : 'Est. Margin')}
+                    {money(f.profit)}
                   </Text>
                 </View>
-                <Text
-                  style={[
-                    styles.miniMetricValue,
-                    { color: f.profit >= 0 ? '#16A34A' : '#DC2626' },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {money(f.profit)}
-                </Text>
               </View>
-            </ScrollView>
+            </View>
 
             {/* Agreements & Documents Section */}
             <Card style={styles.documentsCard}>
@@ -864,7 +954,7 @@ export function SitesPage({
                         </View>
 
                         {/* Owner & Location Subtitle */}
-                        {(siteItem.owner_name || siteItem.location) ? (
+                        {(siteItem.owner_name || siteItem.address || siteItem.location) ? (
                           <View style={styles.siteMetaRow}>
                             {siteItem.owner_name ? (
                               <View style={styles.metaItem}>
@@ -874,14 +964,14 @@ export function SitesPage({
                                 </Text>
                               </View>
                             ) : null}
-                            {siteItem.owner_name && siteItem.location ? (
+                            {siteItem.owner_name && (siteItem.address || siteItem.location) ? (
                               <Text style={styles.metaDot}>•</Text>
                             ) : null}
-                            {siteItem.location ? (
+                            {(siteItem.address || siteItem.location) ? (
                               <View style={styles.metaItem}>
                                 <AppIcon name="location" size={11} color="#64748B" />
                                 <Text style={styles.metaItemText} numberOfLines={1}>
-                                  {siteItem.location}
+                                  {siteItem.address || siteItem.location}
                                 </Text>
                               </View>
                             ) : null}
@@ -898,7 +988,9 @@ export function SitesPage({
                           {lang === 'hi' ? 'कुल ठेका' : 'Contract'}
                         </Text>
                         <Text style={styles.finValContract} numberOfLines={1}>
-                          {money(f.contract)}
+                          {siteItem.pricing !== 'FIXED' && Number(siteItem.quantity || 0) <= 0
+                            ? `₹${Math.round(Number(siteItem.unit_rate || 0) / 100).toLocaleString('en-IN')}/${siteItem.pricing === 'DAILY' ? 'day' : (siteItem.unit || 'unit')}`
+                            : money(f.contract)}
                         </Text>
                       </View>
 
@@ -1506,22 +1598,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  metricsRow: {
-    flexDirection: 'row',
-    gap: 8,
+  metricsGrid: {
+    gap: 10,
     marginBottom: 14,
-    flexGrow: 1,
+  },
+  metricsGridRow: {
+    flexDirection: 'row',
+    gap: 10,
   },
   miniMetricCard: {
     flex: 1,
-    minWidth: 105,
+    minWidth: 0,
     backgroundColor: '#FFFFFF',
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    paddingVertical: 7,
-    paddingHorizontal: 9,
-    gap: 2,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    gap: 4,
   },
   miniMetricContract: {
     backgroundColor: '#FFFFFF',
@@ -1806,6 +1900,100 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#BFDBFE',
     marginLeft: 6,
+  },
+  siteLocActionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 10,
+  },
+  siteLocBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 9,
+    backgroundColor: '#E6F4EA',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  siteLocShareBtn: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#BFDBFE',
+  },
+  siteLocBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#2563EB',
+  },
+  pendingBillingCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 10,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 11,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  pendingBillingTitle: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#92400E',
+  },
+  pendingBillingSub: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#B45309',
+    marginTop: 1,
+  },
+  pendingBillingBtn: {
+    backgroundColor: '#D97706',
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  pendingBillingBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  workRatesCard: {
+    marginTop: 10,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 11,
+    padding: 10,
+    gap: 7,
+  },
+  workRatesTitle: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#334155',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  workRatesWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  workRateChip: {
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderRadius: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  workRateChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#1D4ED8',
   },
 });
 

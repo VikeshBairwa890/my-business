@@ -25,8 +25,12 @@ export class SiteService {
     const workType = data.workType || data.work_type || 'LABOUR';
     const pricing = data.pricing || 'FIXED';
     let contractAmount = Number(data.contractAmount ?? data.contract_amount ?? 0);
-    const quantity = Number(data.quantity || 1);
+    const quantity = data.quantity !== undefined && data.quantity !== null ? Number(data.quantity) : 0;
     const unitRate = Number(data.unitRate ?? data.unit_rate ?? 0);
+    const rawLat = data.geoLat !== undefined ? data.geoLat : data.geo_lat;
+    const rawLng = data.geoLng !== undefined ? data.geoLng : data.geo_lng;
+    const geoLat = rawLat !== undefined && rawLat !== null && rawLat !== '' ? Number(rawLat) : null;
+    const geoLng = rawLng !== undefined && rawLng !== null && rawLng !== '' ? Number(rawLng) : null;
 
     if (pricing !== 'FIXED') {
       contractAmount = Math.round(quantity * unitRate);
@@ -43,6 +47,8 @@ export class SiteService {
         ownerName: ownerName.trim(),
         phone: data.phone || '',
         address: data.address || '',
+        geoLat,
+        geoLng,
         workType,
         pricing,
         contractAmount,
@@ -59,25 +65,32 @@ export class SiteService {
   }
 
   static async update(orgId, id, data, existing = null) {
-    if (!existing) {
-      await this.getById(orgId, id);
-    }
+    const current = existing || await this.getById(orgId, id);
 
     const updateData = {};
     if (data.name !== undefined) updateData.name = data.name.trim();
     if (data.ownerName !== undefined || data.owner_name !== undefined) updateData.ownerName = (data.ownerName || data.owner_name).trim();
     if (data.phone !== undefined) updateData.phone = data.phone;
     if (data.address !== undefined) updateData.address = data.address;
+    if (data.geoLat !== undefined || data.geo_lat !== undefined) {
+      const rawLat = data.geoLat !== undefined ? data.geoLat : data.geo_lat;
+      updateData.geoLat = rawLat !== undefined && rawLat !== null && rawLat !== '' ? Number(rawLat) : null;
+    }
+    if (data.geoLng !== undefined || data.geo_lng !== undefined) {
+      const rawLng = data.geoLng !== undefined ? data.geoLng : data.geo_lng;
+      updateData.geoLng = rawLng !== undefined && rawLng !== null && rawLng !== '' ? Number(rawLng) : null;
+    }
     if (data.workType !== undefined || data.work_type !== undefined) updateData.workType = data.workType || data.work_type;
     if (data.pricing !== undefined) updateData.pricing = data.pricing;
     if (data.quantity !== undefined) updateData.quantity = Number(data.quantity);
     if (data.unit !== undefined) updateData.unit = data.unit;
     if (data.unitRate !== undefined || data.unit_rate !== undefined) updateData.unitRate = Number(data.unitRate ?? data.unit_rate);
 
+    const nextPricing = updateData.pricing ?? current.pricing;
     let contractAmount = data.contractAmount ?? data.contract_amount;
-    if (updateData.pricing && updateData.pricing !== 'FIXED') {
-      const q = updateData.quantity ?? Number(data.quantity || 1);
-      const r = updateData.unitRate ?? Number(data.unit_rate || 0);
+    if (nextPricing !== 'FIXED') {
+      const q = updateData.quantity ?? Number(current.quantity ?? 0);
+      const r = updateData.unitRate ?? Number(current.unitRate ?? 0);
       contractAmount = Math.round(q * r);
     }
     if (contractAmount !== undefined) updateData.contractAmount = Number(contractAmount);
