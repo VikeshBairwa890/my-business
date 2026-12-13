@@ -32,6 +32,7 @@ export interface PaymentsPageProps {
   ) => Promise<boolean> | void;
   onUpdateEntry?: (entry: Row, values: EditEntryValues) => Promise<void>;
   onOpenProfile?: () => void;
+  onAddSupplier?: () => void;
   onBack?: () => void;
   defaultView?: PaymentSubpage;
   onViewChange?: (view: PaymentSubpage) => void;
@@ -47,6 +48,7 @@ export function PaymentsPage({
   onSaveEntry,
   onUpdateEntry,
   onOpenProfile,
+  onAddSupplier,
   onBack,
   defaultView = 'MENU',
   onViewChange,
@@ -152,6 +154,7 @@ export function PaymentsPage({
         onRefresh={onRefresh}
         refreshing={refreshing}
         onOpenProfile={onOpenProfile}
+        onAddSupplier={onAddSupplier}
         siteId={initialSiteId}
       />
     );

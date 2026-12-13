@@ -26,23 +26,80 @@ export function siteSummary(site: any, attendance: any[] = [], entries: any[] = 
   const received = sum('RECEIPT');
   const wagesPaid = sum('WAGE_PAYMENT');
   const suppliersPaid = sum('SUPPLIER_PAYMENT');
+  const commissionPay = rows
+    .filter((e) => e.kind === 'COMMISSION' && (e.commission_direction || e.commissionDirection) === 'PAY')
+    .reduce((a, e) => a + Number(e.amount || 0), 0);
+  const commissionReceive = rows
+    .filter((e) => e.kind === 'COMMISSION' && (e.commission_direction || e.commissionDirection) !== 'PAY')
+    .reduce((a, e) => a + Number(e.amount || 0), 0);
   const remaining = site.status === 'COMPLETED' ? 0 : Number(site.remaining_estimate || 0);
   return {
     contract,
     labour,
     material,
     expenses,
-    cost,
+    cost: cost + commissionPay - commissionReceive,
     received,
     wagesPaid,
     suppliersPaid,
+    commissionPay,
+    commissionReceive,
     ownerBalance: contract - received,
     labourBalance: labour + workerExpenses - wagesPaid,
-    supplierBalance: material + supplierExpenses - suppliersPaid,
+    supplierBalance: material + supplierExpenses - suppliersPaid + commissionPay - commissionReceive,
     cash: received - wagesPaid - suppliersPaid,
-    profit: contract - cost - remaining,
+    profit: contract - (cost + commissionPay - commissionReceive) - remaining,
     remaining,
     final: site.status === 'COMPLETED',
+  };
+}
+
+export function supplierSummary(supplier: any, entries: any[] = []) {
+  const sId = supplier?.id;
+  const sNameKey = String(supplier?.name || '').trim().toLowerCase();
+  const opening = Number(supplier?.opening_balance ?? supplier?.openingBalance ?? 0);
+
+  let billed = 0;
+  let paid = 0;
+  let commissionPay = 0;
+  let commissionReceive = 0;
+
+  for (const e of entries || []) {
+    if (e.voided_at || e.voidedAt) continue;
+    const entrySupId = e.supplier_id || e.supplierId;
+    const matchesById = Boolean(sId && entrySupId === sId);
+    const matchesLegacy =
+      !entrySupId &&
+      Boolean(sNameKey) &&
+      ['MATERIAL', 'SUPPLIER_PAYMENT'].includes(e.kind) &&
+      String(e.party || '').trim().toLowerCase() === sNameKey;
+
+    if (!matchesById && !matchesLegacy) continue;
+
+    const amt = Number(e.amount || 0);
+    if (e.kind === 'MATERIAL' || (e.kind === 'EXPENSE' && !(e.worker_id || e.workerId))) {
+      billed += amt;
+    } else if (e.kind === 'SUPPLIER_PAYMENT') {
+      paid += amt;
+    } else if (e.kind === 'COMMISSION') {
+      const dir = String(e.commission_direction || e.commissionDirection || 'RECEIVE').toUpperCase();
+      if (dir === 'PAY') commissionPay += amt;
+      else commissionReceive += amt;
+    }
+  }
+
+  const netCommission = commissionPay - commissionReceive;
+  // Positive balance = Payable (To Pay to Supplier), Negative = Receivable (Advance / To Receive)
+  const balance = opening + billed - paid + netCommission;
+
+  return {
+    opening,
+    billed,
+    paid,
+    commissionPay,
+    commissionReceive,
+    netCommission,
+    balance,
   };
 }
 

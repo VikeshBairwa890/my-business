@@ -50,11 +50,12 @@ export interface MaterialBillPageProps {
   onRefresh?: () => void;
   refreshing?: boolean;
   onOpenProfile?: () => void;
+  onAddSupplier?: () => void;
   siteId?: string;
   bill?: Row;
 }
 
-type DropdownKind = 'SITE' | 'UNIT' | 'MODE';
+type DropdownKind = 'SITE' | 'SUPPLIER' | 'UNIT' | 'MODE';
 
 interface AnchorRect {
   x: number;
@@ -94,15 +95,43 @@ export function MaterialBillPage({
   onRefresh,
   refreshing = false,
   onOpenProfile,
+  onAddSupplier,
   siteId: initialSiteId,
   bill: initialBill,
 }: MaterialBillPageProps) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
   // Form State
+  const activeSuppliers = useMemo(
+    () =>
+      (data.suppliers || [])
+        .filter((s) => s.active !== false)
+        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))),
+    [data.suppliers]
+  );
+
+  const khataSuppliers = useMemo(() => {
+    const existingNames = new Set(
+      activeSuppliers.map((s) => String(s.name || '').trim().toLowerCase())
+    );
+    return (data.khataParties || [])
+      .filter((k) => {
+        if (k.active === false) return false;
+        const cat = String(k.category || '').toUpperCase();
+        const nameKey = String(k.name || '').trim().toLowerCase();
+        return cat === 'SUPPLIER' && nameKey.length > 0 && !existingNames.has(nameKey);
+      })
+      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  }, [activeSuppliers, data.khataParties]);
+
   const [formSiteId, setFormSiteId] = useState<string>(
     initialSiteId || (data.sites[0]?.id ? String(data.sites[0].id) : '')
   );
+  const [formSupplierId, setFormSupplierId] = useState<string>(() =>
+    activeSuppliers[0]?.id ? String(activeSuppliers[0].id) : 'CUSTOM'
+  );
+  const [userChoseCustomSupplier, setUserChoseCustomSupplier] = useState<boolean>(false);
+  const [applyCommission, setApplyCommission] = useState<boolean>(true);
   const [formDate, setFormDate] = useState(today());
   const [formParty, setFormParty] = useState('');
   const [formDescription, setFormDescription] = useState('');
@@ -122,6 +151,7 @@ export function MaterialBillPage({
   const [showPhotoPicker, setShowPhotoPicker] = useState(false);
 
   const siteTriggerRef = useRef<View>(null);
+  const supplierTriggerRef = useRef<View>(null);
   const unitTriggerRef = useRef<View>(null);
   const modeTriggerRef = useRef<View>(null);
 
@@ -129,6 +159,18 @@ export function MaterialBillPage({
   const [viewingImage, setViewingImage] = useState<{ url: string; title: string } | null>(null);
   const [editingBill, setEditingBill] = useState<Row | null>(null);
   const [editingDocId, setEditingDocId] = useState<string>('');
+
+  useEffect(() => {
+    if (
+      !editingBill &&
+      !userChoseCustomSupplier &&
+      !formParty.trim() &&
+      formSupplierId === 'CUSTOM' &&
+      activeSuppliers.length > 0
+    ) {
+      setFormSupplierId(String(activeSuppliers[0].id));
+    }
+  }, [activeSuppliers, editingBill, formParty, formSupplierId, userChoseCustomSupplier]);
 
   // Keyboard awareness for Native & Mobile Web
   const scrollRef = useRef<ScrollView>(null);
@@ -238,6 +280,39 @@ export function MaterialBillPage({
     [data.sites, formSiteId]
   );
 
+  const selectedSupplier = useMemo(
+    () =>
+      formSupplierId && formSupplierId !== 'CUSTOM'
+        ? (data.suppliers || []).find((s) => s.id === formSupplierId) || null
+        : null,
+    [data.suppliers, formSupplierId]
+  );
+
+  const billCommission = useMemo(() => {
+    if (!selectedSupplier) return null;
+    const cType = String(selectedSupplier.commission_type ?? selectedSupplier.commissionType ?? 'NONE');
+    const cVal = Number(selectedSupplier.commission_value ?? selectedSupplier.commissionValue ?? 0);
+    const cDir =
+      String(selectedSupplier.commission_direction ?? selectedSupplier.commissionDirection ?? 'RECEIVE') === 'PAY'
+        ? 'PAY'
+        : 'RECEIVE';
+    if (cType === 'NONE' || cVal <= 0) return null;
+    const billAmtRupees = Number(formAmount || 0);
+    let commRupees = 0;
+    if (cType === 'FIXED') {
+      commRupees = Math.round(cVal) / 100;
+    } else if (cType === 'PERCENT' && billAmtRupees > 0) {
+      commRupees = Math.round(((billAmtRupees * cVal) / 100) * 100) / 100;
+    }
+    return {
+      type: cType as 'PERCENT' | 'FIXED',
+      rate: cVal,
+      direction: cDir as 'RECEIVE' | 'PAY',
+      rupees: commRupees,
+      label: cType === 'PERCENT' ? `${cVal}%` : money(cVal),
+    };
+  }, [selectedSupplier, formAmount]);
+
   const selectedModeObj = useMemo(
     () => BILL_MODE_OPTIONS.find((b) => b.key === formMode) || BILL_MODE_OPTIONS[0],
     [formMode]
@@ -275,6 +350,8 @@ export function MaterialBillPage({
     setEditingBill(bill);
     setEditingDocId(docId);
     setFormSiteId(String(bill.site_id || bill.siteId || ''));
+    const billSupId = bill.supplier_id || bill.supplierId;
+    setFormSupplierId(billSupId ? String(billSupId) : 'CUSTOM');
     setFormParty(String(bill.party || ''));
     setFormDate(String(bill.date || today()).slice(0, 10));
     const cleanBaseDesc = extractPaymentNarration(bill.description, 'Material Purchase')
@@ -381,6 +458,10 @@ export function MaterialBillPage({
 
     const combinedRef = finalDocId ? `[doc:${finalDocId}]` : '';
 
+    const partyName = selectedSupplier
+      ? selectedSupplier.name
+      : formParty.trim() || 'Material Supplier';
+
     if (editingBill && onUpdateEntry) {
       let amountPaise = 0;
       try {
@@ -394,7 +475,7 @@ export function MaterialBillPage({
         date: formDate,
         amount: amountPaise,
         description: descParts.join(' • '),
-        party: formParty.trim() || 'Material Supplier',
+        party: partyName,
         mode: formMode,
         reference: combinedRef,
       });
@@ -406,8 +487,9 @@ export function MaterialBillPage({
     } else {
       const ok = await onSave({
         site_id: formSiteId,
+        ...(selectedSupplier ? { supplier_id: selectedSupplier.id } : {}),
         date: formDate,
-        party: formParty.trim() || 'Material Supplier',
+        party: partyName,
         description: descParts.join(' • '),
         quantity: formQty.trim() || '',
         unit: formUnit.trim() || 'job',
@@ -415,6 +497,14 @@ export function MaterialBillPage({
         mode: formMode,
         reference: combinedRef,
         due_date: '',
+        ...(selectedSupplier && applyCommission && billCommission && billCommission.rupees > 0
+          ? {
+              commission_amount: String(billCommission.rupees),
+              commission_type: billCommission.type,
+              commission_rate: String(billCommission.rate),
+              commission_direction: billCommission.direction,
+            }
+          : {}),
       });
 
       if (ok !== false) {
@@ -510,19 +600,74 @@ export function MaterialBillPage({
                 </View>
               </View>
 
-              {/* Supplier Name (Full Row) */}
+              {/* Supplier / Vendor Selector (Full Row Dropdown) */}
               <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Supplier / Vendor Name</Text>
-                <View style={styles.textInputBox}>
-                  <TextInput
-                    value={formParty}
-                    onChangeText={setFormParty}
-                    onFocus={() => scrollInputIntoView(90)}
-                    placeholder="e.g. Sharma Hardware"
-                    placeholderTextColor="#94A3B8"
-                    style={styles.textInput}
-                  />
+                <View style={styles.notesHeaderRow}>
+                  <Text style={styles.inputLabel}>Supplier / Vendor</Text>
+                  {onAddSupplier ? (
+                    <Pressable
+                      onPress={onAddSupplier}
+                      style={({ pressed }) => [
+                        styles.optionalTogglePill,
+                        pressed && { opacity: 0.75 },
+                      ]}
+                    >
+                      <AppIcon name="add-circle-outline" size={13} color="#3730A3" />
+                      <Text style={[styles.optionalToggleText, { color: '#3730A3' }]}>
+                        Add Supplier
+                      </Text>
+                    </Pressable>
+                  ) : null}
                 </View>
+                <View ref={supplierTriggerRef} collapsable={false}>
+                  <Pressable
+                    onPress={() => openMenu('SUPPLIER', supplierTriggerRef)}
+                    style={[
+                      styles.dropdownTrigger,
+                      openDropdown === 'SUPPLIER' && styles.dropdownTriggerActive,
+                    ]}
+                  >
+                    <View style={styles.dropdownLeft}>
+                      <AppIcon name="storefront-outline" size={17} color="#3730A3" />
+                      <Text
+                        style={[
+                          styles.dropdownText,
+                          !selectedSupplier && !formParty.trim() && styles.dropdownPlaceholder,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {selectedSupplier
+                          ? `${selectedSupplier.name}${
+                              selectedSupplier.shop_name || selectedSupplier.shopName
+                                ? ` (${selectedSupplier.shop_name || selectedSupplier.shopName})`
+                                : ''
+                            }`
+                          : formParty.trim()
+                          ? formParty.trim()
+                          : activeSuppliers.length > 0
+                          ? 'Select supplier or custom name'
+                          : 'Select from Suppliers / Custom'}
+                      </Text>
+                    </View>
+                    <AppIcon
+                      name={openDropdown === 'SUPPLIER' ? 'chevron-up' : 'chevron-down'}
+                      size={16}
+                      color="#64748B"
+                    />
+                  </Pressable>
+                </View>
+                {formSupplierId === 'CUSTOM' && (
+                  <View style={[styles.textInputBox, { marginTop: 4 }]}>
+                    <TextInput
+                      value={formParty}
+                      onChangeText={setFormParty}
+                      onFocus={() => scrollInputIntoView(90)}
+                      placeholder="Custom supplier name (e.g. Sharma Hardware)"
+                      placeholderTextColor="#94A3B8"
+                      style={styles.textInput}
+                    />
+                  </View>
+                )}
               </View>
 
               {/* Date & Payment Mode (Single Row) */}
@@ -662,6 +807,34 @@ export function MaterialBillPage({
                   />
                 </View>
               </View>
+
+              {/* Commission Preview Strip (if selected supplier has commission rule) */}
+              {!editingBill && billCommission ? (
+                <Pressable
+                  onPress={() => setApplyCommission((v) => !v)}
+                  style={[
+                    styles.commissionStrip,
+                    !applyCommission && styles.commissionStripMuted,
+                  ]}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.commissionTitle}>
+                      {applyCommission ? 'Commission Applied' : 'Commission Skipped'} ({billCommission.label} ·{' '}
+                      {billCommission.direction === 'PAY' ? 'Pay +' : 'Receive -'})
+                    </Text>
+                    <Text style={styles.commissionSub}>
+                      {billCommission.rupees > 0
+                        ? `₹${billCommission.rupees.toLocaleString('en-IN')} will be recorded in ${selectedSupplier?.name}'s ledger`
+                        : 'Enter bill amount to calculate commission'}
+                    </Text>
+                  </View>
+                  <AppIcon
+                    name={applyCommission ? 'checkbox' : 'square-outline'}
+                    size={19}
+                    color={applyCommission ? '#B45309' : '#94A3B8'}
+                  />
+                </Pressable>
+              ) : null}
 
               {/* Notes / Remarks + Optional Bill Photo Pill */}
               <View style={styles.inputGroup}>
@@ -944,6 +1117,149 @@ export function MaterialBillPage({
               </ScrollView>
             )}
 
+            {openDropdown === 'SUPPLIER' && (
+              <ScrollView
+                style={styles.dropdownScroll}
+                nestedScrollEnabled
+                keyboardShouldPersistTaps="handled"
+              >
+                {activeSuppliers.length === 0 && khataSuppliers.length === 0 ? (
+                  <View style={styles.dropdownEmptyRow}>
+                    <Text style={styles.dropdownEmptyInlineText}>
+                      No saved suppliers yet. Add one or enter a custom name below.
+                    </Text>
+                  </View>
+                ) : null}
+                {activeSuppliers.map((sup) => {
+                  const selected = sup.id === formSupplierId;
+                  const ct = String(sup.commission_type ?? sup.commissionType ?? 'NONE');
+                  const cv = Number(sup.commission_value ?? sup.commissionValue ?? 0);
+                  const cd = String(sup.commission_direction ?? sup.commissionDirection ?? 'RECEIVE');
+                  const commSub =
+                    ct !== 'NONE' && cv > 0
+                      ? `Comm: ${ct === 'PERCENT' ? `${cv}%` : money(cv)} (${cd === 'PAY' ? 'Pay' : 'Rec'})`
+                      : sup.shop_name || sup.shopName || '';
+                  return (
+                    <Pressable
+                      key={sup.id}
+                      onPress={() => {
+                        setUserChoseCustomSupplier(false);
+                        setFormSupplierId(String(sup.id));
+                        setOpenDropdown(null);
+                      }}
+                      style={[
+                        styles.dropdownItem,
+                        selected && styles.dropdownItemSelected,
+                      ]}
+                    >
+                      <View style={styles.dropdownItemLeft}>
+                        <AppIcon
+                          name="storefront-outline"
+                          size={15}
+                          color={selected ? '#1D4ED8' : '#64748B'}
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            style={[
+                              styles.dropdownItemText,
+                              selected && styles.dropdownItemTextSelected,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {sup.name}
+                          </Text>
+                          {commSub ? (
+                            <Text style={styles.dropdownItemSub} numberOfLines={1}>
+                              {commSub}
+                            </Text>
+                          ) : null}
+                        </View>
+                      </View>
+                      {selected && <AppIcon name="checkmark" size={16} color="#1D4ED8" />}
+                    </Pressable>
+                  );
+                })}
+                {khataSuppliers.map((kp) => {
+                  const selected =
+                    formSupplierId === 'CUSTOM' &&
+                    formParty.trim().toLowerCase() === String(kp.name || '').trim().toLowerCase();
+                  return (
+                    <Pressable
+                      key={`khata-${kp.id}`}
+                      onPress={() => {
+                        setUserChoseCustomSupplier(true);
+                        setFormSupplierId('CUSTOM');
+                        setFormParty(String(kp.name || ''));
+                        setOpenDropdown(null);
+                      }}
+                      style={[
+                        styles.dropdownItem,
+                        selected && styles.dropdownItemSelected,
+                      ]}
+                    >
+                      <View style={styles.dropdownItemLeft}>
+                        <AppIcon
+                          name="storefront-outline"
+                          size={15}
+                          color={selected ? '#1D4ED8' : '#64748B'}
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            style={[
+                              styles.dropdownItemText,
+                              selected && styles.dropdownItemTextSelected,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {kp.name}
+                          </Text>
+                          <Text style={styles.dropdownItemSub} numberOfLines={1}>
+                            Khata Supplier{kp.phone ? ` · ${kp.phone}` : ''}
+                          </Text>
+                        </View>
+                      </View>
+                      {selected && <AppIcon name="checkmark" size={16} color="#1D4ED8" />}
+                    </Pressable>
+                  );
+                })}
+                <Pressable
+                  onPress={() => {
+                    setUserChoseCustomSupplier(true);
+                    setFormSupplierId('CUSTOM');
+                    setOpenDropdown(null);
+                  }}
+                  style={[
+                    styles.dropdownItem,
+                    formSupplierId === 'CUSTOM' && !formParty.trim() && styles.dropdownItemSelected,
+                  ]}
+                >
+                  <View style={styles.dropdownItemLeft}>
+                    <AppIcon name="create-outline" size={15} color="#64748B" />
+                    <Text style={styles.dropdownItemText}>Other / Custom Supplier Name</Text>
+                  </View>
+                  {formSupplierId === 'CUSTOM' && (
+                    <AppIcon name="checkmark" size={16} color="#1D4ED8" />
+                  )}
+                </Pressable>
+                {onAddSupplier ? (
+                  <Pressable
+                    onPress={() => {
+                      setOpenDropdown(null);
+                      onAddSupplier();
+                    }}
+                    style={[styles.dropdownItem, styles.dropdownAddAction]}
+                  >
+                    <View style={styles.dropdownItemLeft}>
+                      <AppIcon name="add-circle" size={16} color="#3730A3" />
+                      <Text style={[styles.dropdownItemText, { color: '#3730A3' }]}>
+                        + Add New Supplier
+                      </Text>
+                    </View>
+                  </Pressable>
+                ) : null}
+              </ScrollView>
+            )}
+
             {openDropdown === 'MODE' && (
               <ScrollView
                 style={styles.dropdownScroll}
@@ -1144,6 +1460,22 @@ const styles = StyleSheet.create({
     color: '#64748B',
     textAlign: 'center',
   },
+  dropdownEmptyRow: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    backgroundColor: '#F8FAFC',
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  dropdownEmptyInlineText: {
+    fontSize: 12,
+    color: '#64748B',
+    lineHeight: 17,
+  },
+  dropdownAddAction: {
+    backgroundColor: '#EEF2FF',
+    borderBottomWidth: 0,
+  },
   dropdownItem: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1261,6 +1593,25 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
   },
   formSaveBtnText: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
+  commissionStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
+  },
+  commissionStripMuted: {
+    backgroundColor: '#F8FAFC',
+    borderColor: '#E2E8F0',
+    opacity: 0.75,
+  },
+  commissionTitle: { fontSize: 12.5, fontWeight: '700', color: '#92400E' },
+  commissionSub: { fontSize: 11, color: '#B45309', marginTop: 1 },
 
   // Recent Material Bills Card
   recentCard: {

@@ -23,20 +23,24 @@ export class EntryService {
     if (data.kind === 'WAGE_PAYMENT' && !workerId) {
       throw new Error('Select a worker for labour payments');
     }
-    if (data.kind === 'SUPPLIER_PAYMENT' && !linkedEntryId) {
-      throw new Error('Supplier payment must reference a cost bill');
+    if (data.kind === 'SUPPLIER_PAYMENT' && !linkedEntryId && !supplierId) {
+      throw new Error('Supplier payment must reference a cost bill or supplier');
+    }
+    if (data.kind === 'COMMISSION' && !supplierId) {
+      throw new Error('Select a supplier or agent for commission entries');
     }
 
-    const isSupplierPayment = data.kind === 'SUPPLIER_PAYMENT';
+    const isLinkedBillPayment = data.kind === 'SUPPLIER_PAYMENT' && Boolean(linkedEntryId);
 
     // Run all verification queries in 1 parallel round-trip
-    const [site, worker, bill, paidAggregate] = await Promise.all([
+    const [site, worker, supplier, bill, paidAggregate] = await Promise.all([
       prisma.site.findFirst({ where: { orgId, id: siteId } }),
       workerId ? prisma.worker.findFirst({ where: { orgId, id: workerId } }) : Promise.resolve(null),
-      isSupplierPayment
+      supplierId ? prisma.supplier.findFirst({ where: { orgId, id: supplierId } }) : Promise.resolve(null),
+      isLinkedBillPayment
         ? prisma.entry.findFirst({ where: { orgId, id: linkedEntryId } })
         : Promise.resolve(null),
-      isSupplierPayment
+      isLinkedBillPayment
         ? prisma.entry.aggregate({
           where: { orgId, linkedEntryId, voidedAt: null },
           _sum: { amount: true },
@@ -46,8 +50,9 @@ export class EntryService {
 
     if (!site) throw new Error('Site not found');
     if (workerId && !worker) throw new Error('Worker not found');
+    if (supplierId && !supplier) throw new Error('Supplier not found');
 
-    if (isSupplierPayment) {
+    if (isLinkedBillPayment) {
       if (!bill || bill.voidedAt || !['MATERIAL', 'EXPENSE'].includes(bill.kind)) {
         throw new Error('Choose a valid cost bill from this site');
       }
@@ -56,6 +61,14 @@ export class EntryService {
         throw new Error('Payment exceeds bill balance');
       }
     }
+
+    const commissionType = data.commissionType || data.commission_type || null;
+    const commissionRateRaw = data.commissionRate ?? data.commission_rate;
+    const commissionRate =
+      commissionRateRaw !== undefined && commissionRateRaw !== null
+        ? Number(commissionRateRaw)
+        : null;
+    const commissionDirection = data.commissionDirection || data.commission_direction || null;
 
     return await prisma.entry.create({
       data: {
@@ -75,6 +88,9 @@ export class EntryService {
         linkedEntryId,
         quantity,
         unit: data.unit || '',
+        commissionType,
+        commissionRate,
+        commissionDirection,
       },
     });
   }

@@ -155,22 +155,25 @@ model Worker {
 // 6. SUPPLIERS (Material Dukandaar / Vendors)
 // ==========================================
 model Supplier {
-  id             String       @id @default(uuid())
-  orgId          String
-  name           String
-  phone          String       @default("")
-  category       String       @default("MATERIAL")
-  shopName       String?
-  gstin          String?      @default("")
-  address        String?      @default("")
-  upiId          String?
-  bankAccount    String?
-  ifscCode       String?
-  openingBalance Decimal      @default(0) @db.Decimal(15, 2)
-  notes          String?      @default("")
-  active         Boolean      @default(true)
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @default(now()) @updatedAt
+  id                  String       @id @default(uuid())
+  orgId               String
+  name                String
+  phone               String       @default("")
+  category            String       @default("MATERIAL") // MATERIAL, AGENT, BOTH
+  shopName            String?
+  gstin               String?      @default("")
+  address             String?      @default("")
+  upiId               String?
+  bankAccount         String?
+  ifscCode            String?
+  openingBalance      Decimal      @default(0) @db.Decimal(15, 2)
+  commissionType      String       @default("NONE") // NONE, PERCENT, FIXED
+  commissionValue     Decimal      @default(0) @db.Decimal(15, 2)
+  commissionDirection String       @default("RECEIVE") // RECEIVE, PAY
+  notes               String?      @default("")
+  active              Boolean      @default(true)
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @default(now()) @updatedAt
 
   organization   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   entries        Entry[]
@@ -213,27 +216,30 @@ model Attendance {
 // 8. ENTRIES (Financial Ledger & Bills)
 // ==========================================
 model Entry {
-  id            String       @id @default(uuid())
-  orgId         String
-  siteId        String
-  workerId      String?
-  supplierId    String?
-  kind          String       // RECEIPT, WAGE_PAYMENT, MATERIAL, EXPENSE, EXTRA, SUPPLIER_PAYMENT
-  category      String?      @default("GENERAL")
-  date          DateTime
-  amount        Decimal      @db.Decimal(15, 2)
-  description   String
-  party         String       @default("")
-  mode          String       @default("CASH") // CASH, UPI, BANK_TRANSFER, CHEQUE, RECORD
-  reference     String       @default("")
-  invoiceNumber String?
-  dueDate       DateTime?
-  linkedEntryId String?
-  quantity      Decimal?     @db.Decimal(12, 3)
-  unit          String?
-  unitRate      Decimal?     @db.Decimal(15, 2)
-  voidedAt      DateTime?
-  voidReason    String?
+  id                  String       @id @default(uuid())
+  orgId               String
+  siteId              String
+  workerId            String?
+  supplierId          String?
+  kind                String       // RECEIPT, WAGE_PAYMENT, MATERIAL, EXPENSE, EXTRA, SUPPLIER_PAYMENT, COMMISSION
+  category            String?      @default("GENERAL")
+  date                DateTime
+  amount              Decimal      @db.Decimal(15, 2)
+  description         String
+  party               String       @default("")
+  mode                String       @default("CASH") // CASH, UPI, BANK_TRANSFER, CHEQUE, RECORD
+  reference           String       @default("")
+  invoiceNumber       String?
+  dueDate             DateTime?
+  linkedEntryId       String?
+  quantity            Decimal?     @db.Decimal(12, 3)
+  unit                String?
+  unitRate            Decimal?     @db.Decimal(15, 2)
+  commissionType      String?      // NONE, PERCENT, FIXED
+  commissionRate      Decimal?     @db.Decimal(15, 2)
+  commissionDirection String?      // RECEIVE, PAY
+  voidedAt            DateTime?
+  voidReason          String?
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @default(now()) @updatedAt
 

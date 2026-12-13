@@ -341,20 +341,20 @@ export function DashboardPage({
         onPress: () => onOpenEntry('MATERIAL'),
       },
       {
-        id: 'wage',
-        label: 'Workers Payment',
-        icon: 'cash-outline',
-        bg: '#D1FAE5',
-        border: '#6EE7B7',
-        iconColor: '#065F46',
-        onPress: () => onOpenEntry('WAGE_PAYMENT'),
+        id: 'suppliers',
+        label: 'Suppliers',
+        icon: 'storefront-outline',
+        bg: '#EEF2FF',
+        border: '#C7D2FE',
+        iconColor: '#3730A3',
+        onPress: () => onNavigateTab('suppliers'),
       },
     ],
     // Row 2: Payments & Bills
     [
       {
         id: 'receipt',
-        label: lang === 'hi' ? 'पेमेंट / लेन-देन' : 'Payment / Received',
+        label: lang === 'hi' ? 'पेमेंट / लेन-देन' : 'Payments',
         icon: 'card-outline',
         bg: '#DCFCE7',
         border: '#86EFAC',

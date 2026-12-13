@@ -44,6 +44,7 @@ import {
   clearProfileAndBanksCache,
 } from './src/storage/profileStorage';
 import { PaymentsPage, PaymentSubpage } from './src/pages/Payments';
+import { SuppliersPage, SupplierFormValues } from './src/pages/Suppliers';
 import { KhataPage } from './src/pages/Khata';
 import {
   MaterialBillPage,
@@ -120,6 +121,15 @@ function MainApp() {
       if (path.startsWith('/labour/') && path.length > 8) {
         return { tab: 'team', selectedSiteId: null, selectedWorkerId: path.replace('/labour/', ''), isNewSite: false, activeEntryKind: null };
       }
+      if (path === '/suppliers/new') {
+        return { tab: 'suppliers', selectedSiteId: null, selectedWorkerId: null, isNewSite: false, activeEntryKind: null, selectedSupplierId: null, isNewSupplier: true };
+      }
+      if (path.startsWith('/suppliers/') && path.length > 11) {
+        return { tab: 'suppliers', selectedSiteId: null, selectedWorkerId: null, isNewSite: false, activeEntryKind: null, selectedSupplierId: path.replace('/suppliers/', ''), isNewSupplier: false };
+      }
+      if (path === '/suppliers') {
+        return { tab: 'suppliers', selectedSiteId: null, selectedWorkerId: null, isNewSite: false, activeEntryKind: null, selectedSupplierId: null, isNewSupplier: false };
+      }
       if (path === '/team' || path === '/labour') {
         return { tab: 'team', selectedSiteId: null, selectedWorkerId: null, isNewSite: false, activeEntryKind: null };
       }
@@ -171,6 +181,12 @@ function MainApp() {
   const [selectedKhataPartyId, setSelectedKhataPartyId] = useState<string | null>(
     (initialRoute as any).selectedKhataPartyId || null
   );
+  const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(
+    (initialRoute as any).selectedSupplierId || null
+  );
+  const [isNewSupplier, setIsNewSupplier] = useState<boolean>(
+    Boolean((initialRoute as any).isNewSupplier)
+  );
   const [isNewSite, setIsNewSite] = useState<boolean>(initialRoute.isNewSite);
   const [activeEntryKind, setActiveEntryKind] = useState<string | null>(initialRoute.activeEntryKind);
   const [activeEntryParams, setActiveEntryParams] = useState<{ siteId?: string; workerId?: string; bill?: Row; returnTab?: string } | null>(null);
@@ -211,6 +227,10 @@ function MainApp() {
     if (tab !== 'report') {
       setReportSection(null);
       setReportSupplierKey(null);
+    }
+    if (tab !== 'suppliers') {
+      setSelectedSupplierId(null);
+      setIsNewSupplier(false);
     }
   }, [tab]);
 
@@ -1198,6 +1218,30 @@ function MainApp() {
           setSelectedSiteId(null);
           setSelectedWorkerId(path.replace('/labour/', ''));
           setActiveEntryKind(null);
+        } else if (path === '/suppliers/new') {
+          setTab('suppliers');
+          setIsNewSite(false);
+          setSelectedSiteId(null);
+          setSelectedWorkerId(null);
+          setSelectedSupplierId(null);
+          setIsNewSupplier(true);
+          setActiveEntryKind(null);
+        } else if (path.startsWith('/suppliers/') && path.length > 11) {
+          setTab('suppliers');
+          setIsNewSite(false);
+          setSelectedSiteId(null);
+          setSelectedWorkerId(null);
+          setSelectedSupplierId(path.replace('/suppliers/', ''));
+          setIsNewSupplier(false);
+          setActiveEntryKind(null);
+        } else if (path === '/suppliers') {
+          setTab('suppliers');
+          setIsNewSite(false);
+          setSelectedSiteId(null);
+          setSelectedWorkerId(null);
+          setSelectedSupplierId(null);
+          setIsNewSupplier(false);
+          setActiveEntryKind(null);
         } else if (path === '/team' || path === '/labour') {
           setTab('team');
           setIsNewSite(false);
@@ -1481,8 +1525,13 @@ function MainApp() {
           siteId: transformedData.site_id,
           worker_id: transformedData.worker_id || null,
           workerId: transformedData.worker_id || null,
+          supplier_id: transformedData.supplier_id || null,
+          supplierId: transformedData.supplier_id || null,
           linked_entry_id: transformedData.linked_entry_id || null,
           linkedEntryId: transformedData.linked_entry_id || null,
+          commission_type: transformedData.commission_type || null,
+          commission_rate: transformedData.commission_rate ?? null,
+          commission_direction: transformedData.commission_direction || null,
           date: String(transformedData.date || today()).slice(0, 10),
           amount: Number(transformedData.amount || 0),
           description: String(transformedData.description || '').trim(),
@@ -1508,6 +1557,55 @@ function MainApp() {
       });
 
       pendingRef.current = null;
+
+      // If Material Bill includes a Supplier Commission, record companion COMMISSION entry
+      if (
+        kind === 'MATERIAL' &&
+        values.supplier_id &&
+        values.commission_amount &&
+        Number(values.commission_amount) > 0
+      ) {
+        try {
+          const commSpec = entryForm(data, 'COMMISSION', transformedData.site_id);
+          const commTransformed = commSpec.transform({
+            site_id: transformedData.site_id,
+            supplier_id: values.supplier_id,
+            date: String(transformedData.date || today()).slice(0, 10),
+            party: transformedData.party || '',
+            amount: values.commission_amount,
+            mode: 'RECORD',
+            reference: '',
+            description: `Commission on ${transformedData.description || 'Material Bill'}`,
+            commission_type: values.commission_type || 'PERCENT',
+            commission_rate: values.commission_rate || '',
+            commission_direction: values.commission_direction || 'RECEIVE',
+          });
+          const commId = commandKey();
+          const commRes = await request('/commands', token, {
+            action: 'entry.create',
+            entity_id: commId,
+            data: commTransformed,
+            key: commandKey(),
+          });
+          const savedComm: Row = commRes?.record || {
+            ...commTransformed,
+            id: commId,
+            voided_at: null,
+            voidedAt: null,
+            createdAt: new Date().toISOString(),
+            created_at: new Date().toISOString(),
+          };
+          setData((prev) => {
+            if (!prev) return prev;
+            const nextSnap: Snapshot = { ...prev, entries: [savedComm, ...prev.entries] };
+            saveCachedSnapshot(nextSnap);
+            return nextSnap;
+          });
+        } catch {
+          // Non-fatal: material bill already saved
+        }
+      }
+
       if (!stayOnEntryPage) {
         setActiveEntryKind(null);
         setActiveEntryParams(null);
@@ -1523,6 +1621,50 @@ function MainApp() {
       const errMsg = e?.message || 'Failed to save entry';
       setError(errMsg);
       showToast(errMsg, 'e');
+      return false;
+    } finally {
+      setBusy(false);
+      setGlobalLoading(false);
+      inFlightCommandsRef.current = Math.max(0, inFlightCommandsRef.current - 1);
+      scheduleSilentRefresh(token);
+    }
+  }
+
+  async function handleSaveSupplier(
+    values: SupplierFormValues,
+    supplierId?: string
+  ): Promise<boolean> {
+    if (!data || busy) return false;
+    const isUpdate = Boolean(supplierId);
+    const entityId = supplierId || commandKey();
+    const action = isUpdate ? 'supplier.update' : 'supplier.create';
+    setBusy(true);
+    setGlobalLoading(true);
+    mutationSeqRef.current += 1;
+    inFlightCommandsRef.current += 1;
+    try {
+      const res = await request('/commands', token, {
+        action,
+        entity_id: entityId,
+        data: values,
+        key: commandKey(),
+      });
+      setData((prev) => {
+        if (!prev) return prev;
+        const saved: Row = res?.record || { ...values, id: entityId };
+        const curList = prev.suppliers || [];
+        const exists = curList.some((s) => s.id === saved.id);
+        const suppliers = exists
+          ? curList.map((s) => (s.id === saved.id ? { ...s, ...saved } : s))
+          : [saved, ...curList];
+        const nextSnap: Snapshot = { ...prev, suppliers };
+        saveCachedSnapshot(nextSnap);
+        return nextSnap;
+      });
+      showToast(isUpdate ? 'Supplier updated' : 'Supplier added', 's');
+      return true;
+    } catch (e: any) {
+      showToast(e?.message || 'Failed to save supplier', 'e');
       return false;
     } finally {
       setBusy(false);
@@ -1899,6 +2041,11 @@ function MainApp() {
               onRefresh={() => refresh()}
               refreshing={refreshing}
               onOpenProfile={() => handleNavigate('profile')}
+              onAddSupplier={() => {
+                navigate('suppliers', '/suppliers/new', null, false, null, null);
+                setSelectedSupplierId(null);
+                setIsNewSupplier(true);
+              }}
             />
           ) : activeEntryKind === 'WAGE_PAYMENT' && data ? (
             <WagePaymentPage
@@ -2045,10 +2192,51 @@ function MainApp() {
                   onViewChange={setPaymentsSubpage}
                   onBack={fromNotifications ? handleBackFromNotifications : () => navigate('home', '/', null, false, null, null)}
                   onOpenProfile={() => handleNavigate('profile')}
+                  onAddSupplier={() => {
+                    navigate('suppliers', '/suppliers/new', null, false, null, null);
+                    setSelectedSupplierId(null);
+                    setIsNewSupplier(true);
+                  }}
                   onSaveEntry={(kind, vals, sId, wId) =>
                     handleSaveEntry(kind, vals, sId, wId)
                   }
                   onUpdateEntry={handleUpdateEntry}
+                  refreshing={refreshing}
+                  onRefresh={() => refresh()}
+                />
+              )}
+
+              {tab === 'suppliers' && (
+                <SuppliersPage
+                  data={data}
+                  busy={busy}
+                  selectedSupplierId={selectedSupplierId}
+                  isNewSupplier={isNewSupplier}
+                  onSelectSupplier={(sId) => {
+                    setIsNewSupplier(false);
+                    setSelectedSupplierId(sId);
+                    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+                      window.history.pushState(null, '', sId ? `/suppliers/${sId}` : '/suppliers');
+                    }
+                  }}
+                  onOpenNewSupplier={() => {
+                    setSelectedSupplierId(null);
+                    setIsNewSupplier(true);
+                    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+                      window.history.pushState(null, '', '/suppliers/new');
+                    }
+                  }}
+                  onBackToList={() => {
+                    setIsNewSupplier(false);
+                    setSelectedSupplierId(null);
+                    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+                      window.history.pushState(null, '', '/suppliers');
+                    }
+                  }}
+                  onSaveSupplier={handleSaveSupplier}
+                  onSaveEntry={(kind, vals) => handleSaveEntry(kind, vals, vals.site_id)}
+                  onOpenProfile={() => handleNavigate('profile')}
+                  onBack={fromNotifications ? handleBackFromNotifications : () => navigate('home', '/', null, false, null, null)}
                   refreshing={refreshing}
                   onRefresh={() => refresh()}
                 />

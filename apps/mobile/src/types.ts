@@ -16,6 +16,7 @@ export type Snapshot = {
   user: { name: string; phone?: string; email?: string; avatar?: string; photo?: string;[key: string]: any };
   sites: Row[];
   workers: Row[];
+  suppliers?: Row[];
   attendance: Row[];
   entries: Row[];
   khataParties?: Row[];

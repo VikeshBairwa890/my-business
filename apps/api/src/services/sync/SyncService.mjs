@@ -2,6 +2,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { z } from 'zod';
 import { SiteService } from '../sites/SiteService.mjs';
 import { WorkerService } from '../workers/WorkerService.mjs';
+import { SupplierService } from '../suppliers/SupplierService.mjs';
 import { AttendanceService } from '../attendance/AttendanceService.mjs';
 import { EntryService } from '../entries/EntryService.mjs';
 import { LoginService } from '../auth/LoginService.mjs';
@@ -47,6 +48,20 @@ const formatWorker = (w) => ({
   overtime_rate: Number(w.overtimeRate),
 });
 
+const formatSupplier = (s) => ({
+  ...s,
+  org_id: s.orgId,
+  shop_name: s.shopName || '',
+  opening_balance: Number(s.openingBalance ?? 0),
+  openingBalance: Number(s.openingBalance ?? 0),
+  commission_type: s.commissionType || 'NONE',
+  commissionType: s.commissionType || 'NONE',
+  commission_value: Number(s.commissionValue ?? 0),
+  commissionValue: Number(s.commissionValue ?? 0),
+  commission_direction: s.commissionDirection || 'RECEIVE',
+  commissionDirection: s.commissionDirection || 'RECEIVE',
+});
+
 const formatAttendance = (a) => ({
   ...a,
   org_id: a.orgId,
@@ -70,6 +85,9 @@ const formatEntry = (e) => ({
   date: formatDateOnly(e.date),
   amount: Number(e.amount),
   quantity: e.quantity != null ? Number(e.quantity) : null,
+  commission_type: e.commissionType || null,
+  commission_rate: e.commissionRate != null ? Number(e.commissionRate) : null,
+  commission_direction: e.commissionDirection || null,
   voided_at: e.voidedAt,
   void_reason: e.voidReason,
 });
@@ -152,7 +170,7 @@ export class SyncService {
     }
 
     // Run all database queries concurrently in a single Promise.all
-    const [org, user, sites, workers, attendances, entries, audits, khataParties, khataEntries, bankAccounts] = await Promise.all([
+    const [org, user, sites, workers, suppliers, attendances, entries, audits, khataParties, khataEntries, bankAccounts] = await Promise.all([
       prisma.organization.findUnique({
         where: { id: orgId },
         select: {
@@ -175,6 +193,7 @@ export class SyncService {
       }),
       prisma.site.findMany({ where: { orgId }, orderBy: { createdAt: 'desc' } }),
       prisma.worker.findMany({ where: { orgId }, orderBy: { name: 'asc' } }),
+      prisma.supplier.findMany({ where: { orgId }, orderBy: { name: 'asc' } }),
       prisma.attendance.findMany({ where: { orgId }, orderBy: { date: 'asc' } }),
       prisma.entry.findMany({ where: { orgId }, orderBy: [{ date: 'desc' }, { createdAt: 'desc' }] }),
       prisma.audit.findMany({ where: { orgId }, orderBy: { createdAt: 'desc' }, take: 50 }),
@@ -186,6 +205,7 @@ export class SyncService {
     // Format for frontend compatibility (both snake_case and camelCase)
     const formattedSites = sites.map(formatSite);
     const formattedWorkers = workers.map(formatWorker);
+    const formattedSuppliers = suppliers.map(formatSupplier);
     const formattedAttendance = attendances.map(formatAttendance);
     const formattedEntries = entries.map(formatEntry);
     const formattedKhataParties = khataParties.map(formatKhataParty);
@@ -203,6 +223,7 @@ export class SyncService {
       user: { ...user, org_id: user?.orgId },
       sites: formattedSites,
       workers: formattedWorkers,
+      suppliers: formattedSuppliers,
       attendance: formattedAttendance,
       entries: formattedEntries,
       khataParties: formattedKhataParties,
@@ -250,6 +271,11 @@ export class SyncService {
       [existingRequest, before] = await Promise.all([
         prisma.request.findUnique({ where: { orgId_key: { orgId, key } } }),
         WorkerService.getById(orgId, entity).catch(() => null),
+      ]);
+    } else if (action === 'supplier.update') {
+      [existingRequest, before] = await Promise.all([
+        prisma.request.findUnique({ where: { orgId_key: { orgId, key } } }),
+        SupplierService.getById(orgId, entity).catch(() => null),
       ]);
     } else if (action === 'khata.partyUpdate') {
       [existingRequest, before] = await Promise.all([
@@ -308,6 +334,18 @@ export class SyncService {
         after = await WorkerService.create(orgId, data, entity);
       }
       response = { record: formatWorker(after) };
+    } else if (action.startsWith('supplier.')) {
+      if (action === 'supplier.update') {
+        if (!before) {
+          const err = new Error('Supplier not found');
+          err.status = 404;
+          throw err;
+        }
+        after = await SupplierService.update(orgId, entity, data, before);
+      } else {
+        after = await SupplierService.create(orgId, data, entity);
+      }
+      response = { record: formatSupplier(after) };
     } else if (action === 'attendance.save') {
       after = await AttendanceService.save(orgId, data);
       response = { record: formatAttendance(after) };

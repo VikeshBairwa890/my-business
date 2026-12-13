@@ -8,6 +8,8 @@ const commandSchema = z.object({
     'site.update',
     'worker.create',
     'worker.update',
+    'supplier.create',
+    'supplier.update',
     'attendance.save',
     'attendance.bulkSave',
     'entry.create',

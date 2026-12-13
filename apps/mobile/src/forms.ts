@@ -82,7 +82,7 @@ export function attendanceForm(data: Snapshot, siteId?: string, workerId?: strin
     transform: v => ({ ...v, units: Number(v.units), overtime_minutes: Number(v.overtime_minutes) })
   };
 }
-export const entryLabels: Record<string, string> = { RECEIPT: 'Client payment received', WAGE_PAYMENT: 'Labour payment / advance', MATERIAL: 'Material cost bill', EXPENSE: 'Other expense bill', EXTRA: 'Approved extra work', SUPPLIER_PAYMENT: 'Pay material / expense bill' };
+export const entryLabels: Record<string, string> = { RECEIPT: 'Client payment received', WAGE_PAYMENT: 'Labour payment / advance', MATERIAL: 'Material cost bill', EXPENSE: 'Other expense bill', EXTRA: 'Approved extra work', SUPPLIER_PAYMENT: 'Pay material / expense bill', COMMISSION: 'Supplier / agent commission' };
 export function entryForm(data: Snapshot, kind: string, siteId?: string, workerId?: string, bill?: Row): FormSpec {
   const form = base('entry.create', entryLabels[kind], ['MATERIAL', 'EXPENSE'].includes(kind) ? 'Record the cost first; record its payment separately. Material cost assumes use on this site.' : 'A dated entry with a traceable reference.');
   const fields: FormSpec['fields'] = [{ key: 'site_id', label: 'Work site', options: data.sites.map(s => ({ label: s.name, value: s.id })) }];
@@ -93,7 +93,25 @@ export function entryForm(data: Snapshot, kind: string, siteId?: string, workerI
   fields.push({ key: 'mode', label: 'Mode', options: choices(['CASH', 'UPI', 'BANK', 'CHEQUE', 'ONLINE', 'RECORD']) }, { key: 'reference', label: kind === 'EXTRA' ? 'Client approval reference · required' : 'Receipt / bill / transaction reference' }, { key: 'due_date', label: 'Due date · YYYY-MM-DD · optional' });
   return {
     ...form, fields, initial: { site_id: bill?.site_id || siteId || data.sites[0]?.id || '', worker_id: workerId || data.workers[0]?.id || '', linked_entry_id: bill?.id || '', amount: '', date: today(), description: '', party: bill?.party || '', mode: ['MATERIAL', 'EXPENSE', 'EXTRA'].includes(kind) ? 'RECORD' : 'CASH', reference: '', due_date: '', quantity: '', unit: '' },
-    transform: v => ({ site_id: v.site_id || bill?.site_id || siteId || '', kind, worker_id: ['WAGE_PAYMENT', 'EXPENSE'].includes(kind) ? (v.worker_id || workerId || null) : null, linked_entry_id: kind === 'SUPPLIER_PAYMENT' ? (v.linked_entry_id || bill?.id || null) : null, amount: paise(v.amount), date: v.date || today(), description: (v.description || '').trim() || entryLabels[kind] || kind, party: v.party || '', mode: v.mode || (['MATERIAL', 'EXPENSE', 'EXTRA'].includes(kind) ? 'RECORD' : 'CASH'), reference: v.reference || '', due_date: v.due_date || null, quantity: kind === 'MATERIAL' && v.quantity ? Number(v.quantity) : null, unit: kind === 'MATERIAL' ? (v.unit || '') : '' })
+    transform: v => ({
+      site_id: v.site_id || bill?.site_id || siteId || '',
+      kind,
+      worker_id: ['WAGE_PAYMENT', 'EXPENSE'].includes(kind) ? (v.worker_id || workerId || null) : null,
+      supplier_id: v.supplier_id || null,
+      linked_entry_id: kind === 'SUPPLIER_PAYMENT' ? (v.linked_entry_id || bill?.id || null) : null,
+      amount: paise(v.amount),
+      date: v.date || today(),
+      description: (v.description || '').trim() || entryLabels[kind] || kind,
+      party: v.party || '',
+      mode: v.mode || (['MATERIAL', 'EXPENSE', 'EXTRA', 'COMMISSION'].includes(kind) ? 'RECORD' : 'CASH'),
+      reference: v.reference || '',
+      due_date: v.due_date || null,
+      quantity: kind === 'MATERIAL' && v.quantity ? Number(v.quantity) : null,
+      unit: kind === 'MATERIAL' ? (v.unit || '') : '',
+      ...(v.commission_type ? { commission_type: v.commission_type } : {}),
+      ...(v.commission_rate !== undefined && v.commission_rate !== '' ? { commission_rate: Number(v.commission_rate) } : {}),
+      ...(v.commission_direction ? { commission_direction: v.commission_direction } : {}),
+    })
   };
 }
 export function voidForm(entry: Row): FormSpec {
