@@ -6,21 +6,17 @@ import {
   Pressable,
   StyleSheet,
   RefreshControl,
-  Linking,
-  useWindowDimensions,
   BackHandler,
   Image,
   Platform,
 } from 'react-native';
 import { Colors } from '../../theme/colors';
 import { AppIcon } from '../../components/icons/AppIcon';
-import { Card } from '../../components/common/Card';
-import { Badge } from '../../components/common/Badge';
 import { SearchBar } from '../../components/common/SearchBar';
 import { EmptyState } from '../../components/common/EmptyState';
 import { TopNavBar } from '../../components/common/TopNavBar';
 import { Snapshot, Row } from '../../types';
-import { money, workerSummary } from '../../finance';
+import { workerSummary } from '../../finance';
 import { WorkerDetailPage } from './WorkerDetailPage';
 import { WorkerIdCardModal } from '../../components/workers/WorkerIdCardModal';
 
@@ -95,8 +91,6 @@ export function LabourPage({
   const [search, setSearch] = useState('');
   const [internalWorkerId, setInternalWorkerId] = useState<string | null>(null);
   const [idCardWorker, setIdCardWorker] = useState<Row | null>(null);
-  const { width } = useWindowDimensions();
-  const isDesktop = width > 768;
 
   const activeWorkerId = controlledWorkerId !== undefined ? controlledWorkerId : internalWorkerId;
   const selectedWorker = useMemo(() => {
@@ -123,65 +117,6 @@ export function LabourPage({
     return () => backSub.remove();
   }, [selectedWorker]);
 
-  // Financial aggregates & worker summaries
-  const {
-    totalEarned,
-    totalPendingWages,
-    totalAdvances,
-    pendingCount,
-    advanceCount,
-    activeCount,
-    totalWorkers,
-    workerSummariesMap,
-    workerAttendanceMap,
-  } = useMemo(() => {
-    let earnedSum = 0;
-    let pendingSum = 0;
-    let advanceSum = 0;
-    let pendingC = 0;
-    let advanceC = 0;
-    let activeC = 0;
-
-    const sMap = new Map<string, any>();
-    const aMap = new Map<string, { days: number; otMinutes: number }>();
-
-    // Precompute attendance by worker
-    for (const a of data.attendance) {
-      const cur = aMap.get(a.worker_id) || { days: 0, otMinutes: 0 };
-      cur.days += Number(a.units || 0);
-      cur.otMinutes += Number(a.overtime_minutes || 0);
-      aMap.set(a.worker_id, cur);
-    }
-
-    for (const w of data.workers) {
-      if (w.active) activeC++;
-
-      const s = workerSummary(w, data.attendance, data.entries);
-      sMap.set(w.id, s);
-
-      earnedSum += s.earned;
-      if (s.balance > 0) {
-        pendingSum += s.balance;
-        pendingC++;
-      } else if (s.balance < 0) {
-        advanceSum += -s.balance;
-        advanceC++;
-      }
-    }
-
-    return {
-      totalEarned: earnedSum,
-      totalPendingWages: pendingSum,
-      totalAdvances: advanceSum,
-      pendingCount: pendingC,
-      advanceCount: advanceC,
-      activeCount: activeC,
-      totalWorkers: data.workers.length,
-      workerSummariesMap: sMap,
-      workerAttendanceMap: aMap,
-    };
-  }, [data.workers, data.attendance, data.entries]);
-
   // Filtered & sorted workers list
   const filteredWorkers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -197,11 +132,11 @@ export function LabourPage({
       .sort((a, b) => {
         // Active first, then highest pending balance
         if (a.active !== b.active) return a.active ? -1 : 1;
-        const sumA = workerSummariesMap.get(a.id) || { balance: 0 };
-        const sumB = workerSummariesMap.get(b.id) || { balance: 0 };
-        return sumB.balance - sumA.balance;
+        const balA = workerSummary(a, data.attendance, data.entries).balance;
+        const balB = workerSummary(b, data.attendance, data.entries).balance;
+        return balB - balA;
       });
-  }, [data.workers, search, workerSummariesMap]);
+  }, [data.workers, data.attendance, data.entries, search]);
 
   // If a worker is selected, render full detail page instead of list
   if (selectedWorker) {
@@ -258,88 +193,6 @@ export function LabourPage({
         }
       >
         <View style={styles.container}>
-          {/* Compact Fixed-Size 4 Metric Cards (Overflow-Proof) */}
-          {(() => {
-            const metricItems = [
-              {
-                key: 'earned',
-                label: 'Total Earned',
-                value: money(totalEarned),
-                foot: 'All time',
-                icon: 'cash-outline',
-                iconColor: '#1E40AF',
-                valueColor: '#0F172A',
-              },
-              {
-                key: 'pending',
-                label: 'Pending Wages',
-                value: money(totalPendingWages),
-                foot: `${pendingCount} to pay`,
-                icon: 'time-outline',
-                iconColor: '#D97706',
-                valueColor: totalPendingWages > 0 ? '#B45309' : '#0F172A',
-              },
-              {
-                key: 'advance',
-                label: 'Advances',
-                value: money(totalAdvances),
-                foot: `${advanceCount} workers`,
-                icon: 'arrow-forward-outline',
-                iconColor: '#2563EB',
-                valueColor: totalAdvances > 0 ? '#1D4ED8' : '#0F172A',
-              },
-              {
-                key: 'active',
-                label: 'Active Team',
-                value: `${activeCount} / ${totalWorkers}`,
-                foot: `${Math.round((activeCount / (totalWorkers || 1)) * 100)}% active`,
-                icon: 'people-outline',
-                iconColor: '#16A34A',
-                valueColor: '#15803D',
-              },
-            ];
-
-            const renderMiniCard = (item: (typeof metricItems)[number]) => (
-              <View key={item.key} style={styles.miniCard}>
-                <View style={styles.miniCardHeader}>
-                  <Text style={styles.miniCardLabel} numberOfLines={1} ellipsizeMode="tail">
-                    {item.label}
-                  </Text>
-                  <AppIcon name={item.icon} size={13} color={item.iconColor} />
-                </View>
-                <Text
-                  style={[styles.miniCardValue, { color: item.valueColor }]}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.72}
-                  ellipsizeMode="tail"
-                >
-                  {item.value}
-                </Text>
-                <Text style={styles.miniCardFoot} numberOfLines={1} ellipsizeMode="tail">
-                  {item.foot}
-                </Text>
-              </View>
-            );
-
-            return isDesktop ? (
-              <View style={[styles.miniGridRow, { marginBottom: 12 }]}>
-                {metricItems.map(renderMiniCard)}
-              </View>
-            ) : (
-              <View style={styles.miniGridWrap}>
-                <View style={styles.miniGridRow}>
-                  {renderMiniCard(metricItems[0])}
-                  {renderMiniCard(metricItems[1])}
-                </View>
-                <View style={styles.miniGridRow}>
-                  {renderMiniCard(metricItems[2])}
-                  {renderMiniCard(metricItems[3])}
-                </View>
-              </View>
-            );
-          })()}
-
           {/* Search Bar */}
           <View style={styles.searchSection}>
             <SearchBar
@@ -389,10 +242,15 @@ export function LabourPage({
                           {w.name}
                         </Text>
                       </View>
+                      {w.skill ? (
+                        <Text style={styles.workerRoleText} numberOfLines={1}>
+                          {w.skill}
+                        </Text>
+                      ) : null}
                     </View>
                   </View>
 
-                  {/* Right Side: ID Pass & View Buttons */}
+                  {/* Right Side: ID Pass, Edit & View Buttons */}
                   <View style={styles.workerRowRight}>
                     <Pressable
                       onPress={() => setIdCardWorker(w)}
@@ -402,8 +260,18 @@ export function LabourPage({
                       ]}
                       accessibilityLabel={`ID card for ${w.name}`}
                     >
-                      <AppIcon name="id-card" size={13} color="#475569" />
-                      <Text style={styles.idCardActionBtnText}>Card</Text>
+                      <AppIcon name="id-card" size={14} color="#475569" />
+                    </Pressable>
+
+                    <Pressable
+                      onPress={() => onOpenWorkerModal(w)}
+                      style={({ pressed }) => [
+                        styles.editActionBtn,
+                        pressed && styles.viewActionBtnPressed,
+                      ]}
+                      accessibilityLabel={`Edit ${w.name}`}
+                    >
+                      <AppIcon name="create-outline" size={15} color="#475569" />
                     </Pressable>
 
                     <Pressable
@@ -415,7 +283,6 @@ export function LabourPage({
                       accessibilityLabel={`View details for ${w.name}`}
                     >
                       <AppIcon name="eye-outline" size={15} color="#2563EB" />
-                      <Text style={styles.viewActionBtnText}>View</Text>
                     </Pressable>
                   </View>
                 </View>
@@ -485,56 +352,6 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: 16,
     paddingTop: 12,
-  },
-  miniGridWrap: {
-    gap: 8,
-    marginBottom: 12,
-  },
-  miniGridRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 0,
-  },
-  miniCard: {
-    flex: 1,
-    minWidth: 0,
-    height: 68,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 11,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    justifyContent: 'space-between',
-    overflow: 'hidden',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
-    shadowRadius: 3,
-    elevation: 1,
-  },
-  miniCardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 4,
-  },
-  miniCardLabel: {
-    flex: 1,
-    fontSize: 10.5,
-    fontWeight: '600',
-    color: '#64748B',
-  },
-  miniCardValue: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#0F172A',
-    letterSpacing: -0.3,
-  },
-  miniCardFoot: {
-    fontSize: 10,
-    fontWeight: '500',
-    color: '#94A3B8',
   },
   searchSection: {
     marginBottom: 14,
@@ -627,6 +444,11 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
     flexShrink: 1,
   },
+  workerRoleText: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: '#64748B',
+  },
   designationRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -645,7 +467,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#DBEAFE',
     flexShrink: 1,
-    maxWidth: '58%',
+    maxWidth: '100%',
   },
   skillBadgeText: {
     fontSize: 10,
@@ -710,11 +532,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
-  idCardActionBtnText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#334155',
-  },
   avatarImg: {
     width: '100%',
     height: '100%',
@@ -733,14 +550,20 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#BFDBFE',
   },
+  editActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F8FAFC',
+    paddingVertical: 5,
+    paddingHorizontal: 8,
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
   viewActionBtnPressed: {
     backgroundColor: '#DBEAFE',
     transform: [{ scale: 0.96 }],
-  },
-  viewActionBtnText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: '#2563EB',
   },
 });
 

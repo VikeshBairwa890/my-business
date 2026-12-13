@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors } from '../../theme/colors';
 import { AppIcon } from '../../components/icons/AppIcon';
 import { Badge } from '../../components/common/Badge';
+import { TopNavBar } from '../../components/common/TopNavBar';
 import { Row, Snapshot } from '../../types';
 import {
   money,
@@ -28,7 +29,7 @@ export interface WorkerDetailPageProps {
   data: Snapshot;
   onBack?: () => void;
   onOpenPaymentModal: (workerId: string) => void;
-  onOpenWorkerModal: (worker: Row) => void;
+  onOpenWorkerModal?: (worker: Row) => void;
 }
 
 type PageTab = 'OVERVIEW' | 'ATTENDANCE' | 'PAYMENTS';
@@ -96,7 +97,6 @@ export function WorkerDetailPage({
   data,
   onBack,
   onOpenPaymentModal,
-  onOpenWorkerModal,
 }: WorkerDetailPageProps) {
   const { t, lang } = useLanguage();
   const isHi = lang === 'hi';
@@ -171,30 +171,11 @@ export function WorkerDetailPage({
   const balanceBorder = isPending ? '#FDE68A' : isAdvance ? '#BFDBFE' : '#BBF7D0';
 
   return (
-    <SafeAreaView style={styles.pageRoot} edges={['top', 'bottom']}>
-      <View style={styles.topBarWrapper}>
-        <View style={[styles.topBar, isDesktop && styles.topBarDesktop]}>
-          {onBack ? (
-            <Pressable
-              onPress={onBack}
-              style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.7 }]}
-              accessibilityRole="button"
-              accessibilityLabel="Back"
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-            >
-              <AppIcon name="arrow-back" size={20} color="#0F172A" />
-            </Pressable>
-          ) : null}
-          <Text style={styles.topBarTitle} numberOfLines={1}>{t('workerProfile', 'Worker Profile')}</Text>
-          <Pressable
-            onPress={() => onOpenWorkerModal(worker)}
-            style={({ pressed }) => [styles.editBtn, pressed && { opacity: 0.75 }]}
-            accessibilityLabel="Edit worker"
-          >
-            <AppIcon name="create-outline" size={15} color="#2563EB" />
-          </Pressable>
-        </View>
-      </View>
+    <View style={styles.pageRoot}>
+      <TopNavBar
+        title="Worker Profile"
+        onBack={onBack}
+      />
 
       <View style={styles.heroWrapper}>
         <View style={[styles.heroCard, isDesktop && styles.heroCardDesktop]}>
@@ -452,27 +433,12 @@ export function WorkerDetailPage({
         <View style={{ height: 32 }} />
       </ScrollView>
 
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   pageRoot: { flex: 1, backgroundColor: '#F8FAFC' },
-  topBarWrapper: { backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#E2E8F0', width: '100%' },
-  topBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10, gap: 10 },
-  topBarDesktop: { maxWidth: 860, alignSelf: 'center', width: '100%' },
-  backBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: '#F1F5F9',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 6,
-  },
-  topBarTitle: { flex: 1, fontSize: 16, fontWeight: '800', color: '#0F172A', letterSpacing: -0.2 },
 
   avatarImg: {
     width: '100%',
@@ -485,9 +451,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
-  editBtn: { alignItems: 'center', justifyContent: 'center', width: 32, height: 32, borderRadius: 8, backgroundColor: '#F1F5F9', borderWidth: 1, borderColor: '#CBD5E1' },
-  editBtnText: { fontSize: 13, fontWeight: '700', color: '#2563EB' },
-  heroWrapper: { backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#E2E8F0', width: '100%' },
+  heroWrapper: { borderBottomWidth: 1, borderBottomColor: '#E2E8F0', width: '100%' },
   heroCard: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 14, gap: 12 },
   heroCardDesktop: { maxWidth: 860, alignSelf: 'center', width: '100%' },
   heroTop: { flexDirection: 'row', alignItems: 'center', gap: 14 },
