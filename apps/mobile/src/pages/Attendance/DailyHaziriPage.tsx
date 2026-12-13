@@ -18,7 +18,6 @@ import { CalendarPickerModal } from '../../components/common/CalendarPickerModal
 import { VoiceAttendanceModal } from '../../components/attendance/VoiceAttendanceModal';
 import { Snapshot, Row } from '../../types';
 import { today } from '../../forms';
-import { useLanguage } from '../../i18n';
 import { showToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
 import { request, commandKey } from '../../api';
@@ -70,7 +69,6 @@ export function DailyHaziriPage({
   refreshing,
   onRefresh,
 }: DailyHaziriPageProps) {
-  const { lang } = useLanguage();
   const currentDate = today();
   const [selectedDate, setSelectedDate] = useState<string>(currentDate);
   const [search, setSearch] = useState('');
@@ -108,10 +106,10 @@ export function DailyHaziriPage({
     await request('/commands', token, payload);
     const statusLabel =
       parsed.status === 'PRESENT'
-        ? (lang === 'hi' ? 'उपस्थित' : 'Present')
+        ? 'Present'
         : parsed.status === 'HALF_DAY'
-          ? (lang === 'hi' ? 'हाफ डे' : 'Half Day')
-          : (lang === 'hi' ? 'अनुपस्थित' : 'Absent');
+          ? 'Half Day'
+          : 'Absent';
     showToast(
       `✅ ${parsed.worker.name} attendance marked (${statusLabel})!`,
       's'
@@ -184,8 +182,8 @@ export function DailyHaziriPage({
     <View style={styles.pageWrapper}>
       {/* Top Navigation Bar */}
       <TopNavBar
-        title={lang === 'hi' ? 'दैनिक हाजिरी' : 'Daily Attendance'}
-        subtitle={lang === 'hi' ? 'दैनिक मजदूरी व उपस्थिति' : 'Worker attendance & wage records'}
+        title="Daily Attendance"
+        subtitle="Worker attendance & wage records"
         userInitials={data.user.name}
         organizationName={data.organization.name}
         onOpenProfile={onOpenProfile}
@@ -251,7 +249,7 @@ export function DailyHaziriPage({
             <TextInput
               value={search}
               onChangeText={setSearch}
-              placeholder={lang === 'hi' ? 'मजदूर का नाम या काम खोजें...' : 'Search worker name or skill...'}
+              placeholder="Search worker name or skill..."
               placeholderTextColor="#94A3B8"
               style={styles.searchInput}
             />
@@ -280,9 +278,7 @@ export function DailyHaziriPage({
               <View style={styles.emptyBox}>
                 <AppIcon name="people-outline" size={32} color="#CBD5E1" />
                 <Text style={styles.emptyTitle}>
-                  {query
-                    ? (lang === 'hi' ? 'कोई मजदूर नहीं मिला' : 'No matching worker found')
-                    : (lang === 'hi' ? 'कोई हाजिरी रिकॉर्ड नहीं' : 'No attendance records')}
+                  {query ? 'No matching worker found' : 'No attendance records'}
                 </Text>
               </View>
             ) : (
@@ -297,12 +293,7 @@ export function DailyHaziriPage({
                     key={worker.id}
                     onPress={() => {
                       if (selectedDate > currentDate) {
-                        showToast(
-                          lang === 'hi'
-                            ? 'भविष्य की तारीख में हाजिरी नहीं भर सकते'
-                            : 'Attendance cannot be marked for future dates',
-                          'w'
-                        );
+                        showToast('Attendance cannot be marked for future dates', 'w');
                         return;
                       }
                       onOpenAttendanceModal(
@@ -400,17 +391,15 @@ export function DailyHaziriPage({
                             ]}
                           >
                             {item.statusType === 'PRESENT'
-                              ? (lang === 'hi' ? 'उपस्थित' : 'Present')
+                              ? 'Present'
                               : item.statusType === 'HALF'
-                                ? (lang === 'hi' ? 'हाफ डे' : 'Half Day')
-                                : (lang === 'hi' ? 'अनुपस्थित' : 'Absent')}
+                                ? 'Half Day'
+                                : 'Absent'}
                           </Text>
                         </View>
                       ) : (
                         <View style={styles.markBtn}>
-                          <Text style={styles.markBtnText}>
-                            {lang === 'hi' ? 'हाजिरी' : 'Mark'}
-                          </Text>
+                          <Text style={styles.markBtnText}>Mark</Text>
                         </View>
                       )}
 
@@ -428,7 +417,7 @@ export function DailyHaziriPage({
       {isCalendarOpen && (
         <CalendarPickerModal
           visible={isCalendarOpen}
-          title={lang === 'hi' ? 'हाजिरी तारीख चुनें' : 'Select Register Date'}
+          title="Select Attendance Date"
           selectedDate={selectedDate}
           maxDate={currentDate}
           onSelect={(newDate) => {
