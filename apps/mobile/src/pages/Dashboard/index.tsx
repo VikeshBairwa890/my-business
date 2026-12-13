@@ -342,7 +342,7 @@ export function DashboardPage({
       },
       {
         id: 'wage',
-        label: 'Labour Wage',
+        label: 'Workers Payment',
         icon: 'cash-outline',
         bg: '#D1FAE5',
         border: '#6EE7B7',
@@ -393,7 +393,7 @@ export function DashboardPage({
       },
       {
         id: 'team',
-        label: 'Add Worker',
+        label: 'Workers',
         icon: 'people-outline',
         bg: '#FAE8FF',
         border: '#F0ABFC',

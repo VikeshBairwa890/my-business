@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -9,6 +9,8 @@ import {
   Platform,
   Image,
   SafeAreaView,
+  Modal,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { WorkerDefaultAvatar } from '../../components/icons/WorkerDefaultAvatar';
@@ -33,6 +35,47 @@ export interface BulkAttendancePageProps {
 
 type AttendanceStatus = 'PRESENT' | 'HALF_DAY' | 'ABSENT';
 type AttendanceFilterTab = 'ALL' | 'PRESENT' | 'HALF_DAY' | 'ABSENT';
+
+interface AnchorRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+const ATTENDANCE_STATUS_OPTIONS: Array<{
+  key: AttendanceStatus;
+  label: string;
+  icon: 'checkmark-circle' | 'close-circle' | 'time';
+  color: string;
+  bg: string;
+  border: string;
+}> = [
+  {
+    key: 'PRESENT',
+    label: 'Present',
+    icon: 'checkmark-circle',
+    color: '#059669',
+    bg: '#EBFBF2',
+    border: '#86EFAC',
+  },
+  {
+    key: 'ABSENT',
+    label: 'Absent',
+    icon: 'close-circle',
+    color: '#DC2626',
+    bg: '#FEE2E2',
+    border: '#FCA5A5',
+  },
+  {
+    key: 'HALF_DAY',
+    label: 'Half Day',
+    icon: 'time',
+    color: '#D97706',
+    bg: '#FEF9C3',
+    border: '#FDE047',
+  },
+];
 
 // Format date to match format: e.g. "Thu, 23 Oct 2025"
 const formatScreenshotDate = (dateStr: string): string => {
@@ -61,6 +104,7 @@ export function BulkAttendancePage({
 }: BulkAttendancePageProps) {
   const { t } = useLanguage();
   const { token } = useAuth();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
   const effectiveSiteId = siteId || initialSiteId;
 
@@ -84,6 +128,11 @@ export function BulkAttendancePage({
   // Modals state
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+
+  // Anchored status dropdown state
+  const [openStatusWorkerId, setOpenStatusWorkerId] = useState<string | null>(null);
+  const [statusMenuAnchor, setStatusMenuAnchor] = useState<AnchorRect | null>(null);
+  const statusTriggerRefs = useRef<Record<string, View | null>>({});
 
   // Preserve existing overtime/notes when updating an already-marked worker
   const [overtimeMinutes, setOvertimeMinutes] = useState<Record<string, number>>({});
@@ -281,28 +330,72 @@ export function BulkAttendancePage({
     }
   };
 
-  // Cycle worker status: PRESENT -> HALF_DAY -> ABSENT -> PRESENT
-  const cycleWorkerStatus = (workerId: string) => {
-    setWorkerStatus((prev) => {
-      const current = prev[workerId] || 'PRESENT';
-      let next: AttendanceStatus = 'PRESENT';
-      if (current === 'PRESENT') {
-        next = 'HALF_DAY';
-      } else if (current === 'HALF_DAY') {
-        next = 'ABSENT';
-      } else {
-        next = 'PRESENT';
-      }
-      return { ...prev, [workerId]: next };
-    });
-    // Auto-check edited worker so their status change gets saved
+  // Set worker attendance status from dropdown & auto-check for saving
+  const handleSelectWorkerStatus = (workerId: string, next: AttendanceStatus) => {
+    setWorkerStatus((prev) => ({ ...prev, [workerId]: next }));
     setSelectedWorkerIds((prev) => {
       if (prev.has(workerId)) return prev;
-      const next = new Set(prev);
-      next.add(workerId);
-      return next;
+      const updated = new Set(prev);
+      updated.add(workerId);
+      return updated;
     });
+    setOpenStatusWorkerId(null);
   };
+
+  const openStatusMenu = (workerId: string) => {
+    if (openStatusWorkerId === workerId) {
+      setOpenStatusWorkerId(null);
+      return;
+    }
+    const node = statusTriggerRefs.current[workerId];
+    if (node && typeof node.measureInWindow === 'function') {
+      node.measureInWindow((x, y, width, height) => {
+        if (width > 0) {
+          setStatusMenuAnchor({ x, y, width, height });
+        } else {
+          setStatusMenuAnchor({
+            x: Math.max(16, windowWidth - 180),
+            y: Math.round(windowHeight * 0.4),
+            width: 150,
+            height: 38,
+          });
+        }
+        setOpenStatusWorkerId(workerId);
+      });
+    } else {
+      setStatusMenuAnchor({
+        x: Math.max(16, windowWidth - 180),
+        y: Math.round(windowHeight * 0.4),
+        width: 150,
+        height: 38,
+      });
+      setOpenStatusWorkerId(workerId);
+    }
+  };
+
+  const statusMenuPositionStyle = useMemo(() => {
+    if (!statusMenuAnchor) return {};
+    const menuWidth = Math.max(statusMenuAnchor.width, 152);
+    const estHeight = 148;
+    const spaceBelow = windowHeight - (statusMenuAnchor.y + statusMenuAnchor.height);
+    const openUpward = spaceBelow < estHeight + 16 && statusMenuAnchor.y > spaceBelow;
+    const preferredLeft = statusMenuAnchor.x + statusMenuAnchor.width - menuWidth;
+    const left = Math.max(8, Math.min(preferredLeft, windowWidth - menuWidth - 8));
+    if (openUpward) {
+      return {
+        position: 'absolute' as const,
+        bottom: Math.max(12, windowHeight - statusMenuAnchor.y + 4),
+        left,
+        width: menuWidth,
+      };
+    }
+    return {
+      position: 'absolute' as const,
+      top: statusMenuAnchor.y + statusMenuAnchor.height + 4,
+      left,
+      width: menuWidth,
+    };
+  }, [statusMenuAnchor, windowHeight, windowWidth]);
 
   // Save attendance to backend (strictly ONLY for checked/selected workers)
   const handleSaveAttendance = async () => {
@@ -714,35 +807,55 @@ export function BulkAttendancePage({
                     </View>
                   </Pressable>
 
-                  {/* Right Status Pill (Tap to toggle: Present -> Half Day -> Absent) */}
-                  <Pressable
-                    style={[
-                      styles.statusPillBtn,
-                      status === 'PRESENT' && styles.statusPillPresent,
-                      status === 'HALF_DAY' && styles.statusPillHalfDay,
-                      status === 'ABSENT' && styles.statusPillAbsent,
-                    ]}
-                    onPress={() => cycleWorkerStatus(worker.id)}
+                  {/* Right Status Dropdown (Present / Absent / Half Day) */}
+                  <View
+                    ref={(el) => {
+                      statusTriggerRefs.current[worker.id] = el;
+                    }}
+                    collapsable={false}
                   >
-                    {status === 'PRESENT' && (
-                      <>
-                        <Ionicons name="checkmark-circle" size={18} color="#059669" />
-                        <Text style={styles.statusPillTextPresent}>Present</Text>
-                      </>
-                    )}
-                    {status === 'HALF_DAY' && (
-                      <>
-                        <Ionicons name="time" size={18} color="#D97706" />
-                        <Text style={styles.statusPillTextHalfDay}>Half Day</Text>
-                      </>
-                    )}
-                    {status === 'ABSENT' && (
-                      <>
-                        <Ionicons name="close-circle" size={18} color="#DC2626" />
-                        <Text style={styles.statusPillTextAbsent}>Absent</Text>
-                      </>
-                    )}
-                  </Pressable>
+                    <Pressable
+                      style={[
+                        styles.statusPillBtn,
+                        status === 'PRESENT' && styles.statusPillPresent,
+                        status === 'HALF_DAY' && styles.statusPillHalfDay,
+                        status === 'ABSENT' && styles.statusPillAbsent,
+                      ]}
+                      onPress={() => openStatusMenu(worker.id)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Select attendance status for ${worker.name}`}
+                    >
+                      {status === 'PRESENT' && (
+                        <>
+                          <Ionicons name="checkmark-circle" size={16} color="#059669" />
+                          <Text style={styles.statusPillTextPresent}>Present</Text>
+                        </>
+                      )}
+                      {status === 'HALF_DAY' && (
+                        <>
+                          <Ionicons name="time" size={16} color="#D97706" />
+                          <Text style={styles.statusPillTextHalfDay}>Half Day</Text>
+                        </>
+                      )}
+                      {status === 'ABSENT' && (
+                        <>
+                          <Ionicons name="close-circle" size={16} color="#DC2626" />
+                          <Text style={styles.statusPillTextAbsent}>Absent</Text>
+                        </>
+                      )}
+                      <Ionicons
+                        name={openStatusWorkerId === worker.id ? 'chevron-up' : 'chevron-down'}
+                        size={14}
+                        color={
+                          status === 'PRESENT'
+                            ? '#047857'
+                            : status === 'HALF_DAY'
+                              ? '#B45309'
+                              : '#DC2626'
+                        }
+                      />
+                    </Pressable>
+                  </View>
                 </View>
               );
             })
@@ -770,6 +883,53 @@ export function BulkAttendancePage({
           </View>
         )}
       </View>
+
+      {/* ATTENDANCE STATUS DROPDOWN MODAL */}
+      <Modal
+        transparent
+        visible={openStatusWorkerId !== null}
+        animationType="none"
+        onRequestClose={() => setOpenStatusWorkerId(null)}
+      >
+        <View style={styles.statusModalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setOpenStatusWorkerId(null)}
+          />
+          {openStatusWorkerId && (
+            <View style={[styles.statusDropdownCard, statusMenuPositionStyle]}>
+              {ATTENDANCE_STATUS_OPTIONS.map((opt, idx) => {
+                const currentStatus = workerStatus[openStatusWorkerId] || 'PRESENT';
+                const selected = currentStatus === opt.key;
+                return (
+                  <Pressable
+                    key={opt.key}
+                    onPress={() => handleSelectWorkerStatus(openStatusWorkerId, opt.key)}
+                    style={[
+                      styles.statusDropdownItem,
+                      idx < ATTENDANCE_STATUS_OPTIONS.length - 1 && styles.statusDropdownItemBorder,
+                      selected && { backgroundColor: opt.bg },
+                    ]}
+                  >
+                    <View style={styles.statusDropdownItemLeft}>
+                      <Ionicons name={opt.icon} size={17} color={opt.color} />
+                      <Text
+                        style={[
+                          styles.statusDropdownItemText,
+                          selected && { color: opt.color, fontWeight: '800' },
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                    </View>
+                    {selected && <Ionicons name="checkmark" size={16} color={opt.color} />}
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+        </View>
+      </Modal>
 
       {/* CALENDAR PICKER MODAL */}
       <CalendarPickerModal
@@ -1136,15 +1296,55 @@ const styles = StyleSheet.create({
     color: '#D97706',
   },
   statusPillBtn: {
-    minWidth: 105,
+    minWidth: 112,
     height: 36,
     borderRadius: 10,
     borderWidth: 1.5,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: 10,
     gap: 5,
+    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
+  },
+  statusModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.14)',
+  },
+  statusDropdownCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    overflow: 'hidden',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.15,
+    shadowRadius: 14,
+    elevation: 10,
+  },
+  statusDropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    gap: 8,
+    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
+  },
+  statusDropdownItemBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  statusDropdownItemLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  statusDropdownItemText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: '#0F172A',
   },
   statusPillPresent: {
     backgroundColor: '#EBFBF2',
