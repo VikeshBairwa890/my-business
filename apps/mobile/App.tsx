@@ -1871,7 +1871,12 @@ function MainApp() {
               workerId={activeEntryParams?.workerId}
               onBack={handleBackFromEntry}
               onSave={(vals) =>
-                handleSaveEntry('WAGE_PAYMENT', vals, activeEntryParams?.siteId, activeEntryParams?.workerId)
+                handleSaveEntry(
+                  vals.entry_kind || 'WAGE_PAYMENT',
+                  vals,
+                  activeEntryParams?.siteId,
+                  activeEntryParams?.workerId
+                )
               }
               onRefresh={() => refresh()}
               refreshing={refreshing}

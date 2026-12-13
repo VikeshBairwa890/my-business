@@ -9,10 +9,7 @@ import {
   useWindowDimensions,
   Image,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Colors } from '../../theme/colors';
 import { AppIcon } from '../../components/icons/AppIcon';
-import { Badge } from '../../components/common/Badge';
 import { TopNavBar } from '../../components/common/TopNavBar';
 import { Row, Snapshot } from '../../types';
 import {
@@ -148,7 +145,12 @@ export function WorkerDetailPage({
   const workerPayments = useMemo(
     () =>
       sortEntriesNewestFirst(
-        data.entries.filter((e) => e.worker_id === worker.id && e.kind === 'WAGE_PAYMENT' && !e.voided_at)
+        data.entries.filter(
+          (e) =>
+            (e.worker_id || e.workerId) === worker.id &&
+            (e.kind === 'WAGE_PAYMENT' || e.kind === 'EXPENSE') &&
+            !e.voided_at
+        )
       ),
     [data.entries, worker.id]
   );
@@ -256,44 +258,36 @@ export function WorkerDetailPage({
           <>
             <View style={styles.card}>
               <View style={styles.cardHeader}>
-                <View style={styles.cardHeaderIcon}><AppIcon name="calendar" size={12} color="#2563EB" /></View>
-                <Text style={styles.cardTitle}>{t('attendanceSummary', 'Attendance Summary')}</Text>
+                <View style={styles.cardHeaderIcon}><AppIcon name="stats-chart" size={12} color="#2563EB" /></View>
+                <Text style={styles.cardTitle}>Worker Summary</Text>
               </View>
-              <View style={styles.finGrid}>
+              <View style={styles.summaryGrid6}>
                 {[
-                  { label: t('totalHaziri', 'Total Haziri'), value: `${totalUnits} ${t('days', 'Days')}`, color: '#2563EB' },
-                  { label: t('overtime', 'Overtime'), value: `${totalOtHours || '0'} ${t('hrsOt', 'Hrs OT')}`, color: '#D97706' },
-                  { label: t('sitesWorked', 'Sites Worked'), value: `${sitesBreakdown.length}`, color: '#16A34A' },
-                ].map((item, i, arr) => (
-                  <React.Fragment key={item.label}>
-                    <View style={styles.finItem}>
-                      <Text style={styles.finLabel}>{item.label}</Text>
-                      <Text style={[styles.finValue, { color: item.color }]}>{item.value}</Text>
-                    </View>
-                    {i < arr.length - 1 && <View style={styles.finDivider} />}
-                  </React.Fragment>
-                ))}
-              </View>
-            </View>
-
-            <View style={styles.card}>
-              <View style={styles.cardHeader}>
-                <View style={styles.cardHeaderIcon}><AppIcon name="cash" size={12} color="#2563EB" /></View>
-                <Text style={styles.cardTitle}>{t('financialSummary', 'Financial Summary')}</Text>
-              </View>
-              <View style={styles.finGrid}>
-                {[
-                  { label: t('totalEarned', 'Total Earned'), value: money(summary.earned), color: '#2563EB' },
-                  { label: t('totalPaid', 'Total Paid'), value: money(summary.paid), color: '#16A34A' },
-                  { label: isPending ? t('balanceDue', 'Balance Due') : isAdvance ? t('advance', 'Advance') : t('balance', 'Balance'), value: isPending ? money(summary.balance) : isAdvance ? money(-summary.balance) : '₹0', color: balanceColor },
-                ].map((item, i, arr) => (
-                  <React.Fragment key={item.label}>
-                    <View style={styles.finItem}>
-                      <Text style={styles.finLabel}>{item.label}</Text>
-                      <Text style={[styles.finValue, { color: item.color }]}>{item.value}</Text>
-                    </View>
-                    {i < arr.length - 1 && <View style={styles.finDivider} />}
-                  </React.Fragment>
+                  { label: 'Attendance', value: `${totalUnits} Days`, color: '#2563EB', bg: '#EFF6FF', border: '#DBEAFE' },
+                  { label: 'Overtime', value: `${totalOtHours || '0'} Hrs OT`, color: '#D97706', bg: '#FFFBEB', border: '#FDE68A' },
+                  { label: 'Expense / Kiraya', value: money(summary.expenses || 0), color: '#B45309', bg: '#FEF3C7', border: '#FDE68A' },
+                  { label: 'Total Earned', value: money(summary.earned), color: '#1D4ED8', bg: '#F8FAFC', border: '#E2E8F0' },
+                  { label: 'Total Paid', value: money(summary.paid), color: '#16A34A', bg: '#F0FDF4', border: '#BBF7D0' },
+                  {
+                    label: isPending ? 'Balance Due' : isAdvance ? 'Advance' : 'Balance',
+                    value: isPending ? money(summary.balance) : isAdvance ? money(-summary.balance) : '₹0',
+                    color: balanceColor,
+                    bg: balanceBg,
+                    border: balanceBorder,
+                  },
+                ].map((item) => (
+                  <View
+                    key={item.label}
+                    style={[
+                      styles.summaryTile,
+                      { backgroundColor: item.bg, borderColor: item.border },
+                    ]}
+                  >
+                    <Text style={styles.summaryTileLabel} numberOfLines={1}>{item.label}</Text>
+                    <Text style={[styles.summaryTileValue, { color: item.color }]} numberOfLines={1}>
+                      {item.value}
+                    </Text>
+                  </View>
                 ))}
               </View>
             </View>
@@ -389,27 +383,55 @@ export function WorkerDetailPage({
             </View>
             {workerPayments.length > 0 ? (
               workerPayments.map((p, idx) => {
+                const isExp = p.kind === 'EXPENSE';
                 const dateInfo = formatDateSafely(p.date, lang);
                 const modeVisual = getPaymentModeVisual(p.mode);
-                const narration = extractPaymentNarration(p.description, t('labourWage', 'Wage Payment'));
+                const narration = extractPaymentNarration(
+                  p.description,
+                  isExp ? 'Worker Expense / Kiraya' : t('labourWage', 'Wage Payment')
+                );
                 const narrationWithRef = p.reference
                   ? `${narration} • ${t('ref', 'Ref')}: ${p.reference}`
                   : narration;
                 return (
                   <View key={p.id} style={[styles.logRow, idx < workerPayments.length - 1 && styles.logRowBorder]}>
-                    <View style={[styles.modeBox, { backgroundColor: modeVisual.bg, borderColor: modeVisual.border }]}>
-                      <AppIcon name={modeVisual.icon as any} size={13} color={modeVisual.color} />
+                    <View
+                      style={[
+                        styles.modeBox,
+                        isExp
+                          ? { backgroundColor: '#FEF3C7', borderColor: '#FDE68A' }
+                          : { backgroundColor: modeVisual.bg, borderColor: modeVisual.border },
+                      ]}
+                    >
+                      <AppIcon
+                        name={(isExp ? 'receipt' : modeVisual.icon) as any}
+                        size={13}
+                        color={isExp ? '#B45309' : modeVisual.color}
+                      />
                     </View>
                     <View style={styles.logMeta}>
                       <View style={styles.payTopRow}>
-                        <Text style={styles.payDateTitle} numberOfLines={1}>{dateInfo.full || String(p.date).slice(0, 10)}</Text>
-                        <Text style={[styles.payModeText, { color: modeVisual.color }]}>• {modeVisual.label}</Text>
+                        <Text style={styles.payDateTitle}>{dateInfo.full || String(p.date).slice(0, 10)}</Text>
+                        <Text
+                          style={[
+                            styles.payModeBadge,
+                            isExp
+                              ? { color: '#B45309', backgroundColor: '#FEF3C7', borderColor: '#FDE68A' }
+                              : { color: modeVisual.color, backgroundColor: modeVisual.bg, borderColor: modeVisual.border },
+                          ]}
+                        >
+                          {isExp ? `Expense • ${modeVisual.label}` : modeVisual.label}
+                        </Text>
                       </View>
                       <Text style={styles.payNarration} numberOfLines={2}>{narrationWithRef}</Text>
                     </View>
                     <View style={styles.logAmount}>
-                      <Text style={styles.payAmountVal}>{money(p.amount)}</Text>
-                      <Text style={styles.logAmountLabel}>{t('paidLabel', 'Paid')}</Text>
+                      <Text style={[styles.payAmountVal, isExp && { color: '#B45309' }]}>
+                        {isExp ? `+${money(p.amount)}` : money(p.amount)}
+                      </Text>
+                      <Text style={styles.logAmountLabel}>
+                        {isExp ? 'Added (+)' : t('paidLabel', 'Paid')}
+                      </Text>
                     </View>
                   </View>
                 );
@@ -495,11 +517,10 @@ const styles = StyleSheet.create({
   cardTitle: { flex: 1, fontSize: 12.5, fontWeight: '700', color: '#0F172A' },
   countBadge: { backgroundColor: '#EFF6FF', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 12, borderWidth: 1, borderColor: '#DBEAFE' },
   countBadgeText: { fontSize: 10, fontWeight: '800', color: '#1E40AF' },
-  finGrid: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 10, marginTop: 7, marginBottom: 8, borderRadius: 8, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', paddingVertical: 8 },
-  finItem: { flex: 1, alignItems: 'center', paddingHorizontal: 2 },
-  finLabel: { fontSize: 9, fontWeight: '700', color: '#94A3B8', textTransform: 'uppercase', letterSpacing: 0.3, marginBottom: 2 },
-  finValue: { fontSize: 13.5, fontWeight: '800' },
-  finDivider: { width: 1, height: 20, backgroundColor: '#E2E8F0' },
+  summaryGrid6: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, padding: 10 },
+  summaryTile: { flexBasis: '31%', flexGrow: 1, minWidth: 94, borderRadius: 10, borderWidth: 1, paddingHorizontal: 8, paddingVertical: 10, alignItems: 'center', gap: 4 },
+  summaryTileLabel: { fontSize: 10, fontWeight: '700', color: '#64748B', textTransform: 'uppercase', letterSpacing: 0.2, textAlign: 'center' },
+  summaryTileValue: { fontSize: 14, fontWeight: '800', textAlign: 'center' },
   siteRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 12 },
   siteRowBorder: { borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
   siteIconWrap: { width: 36, height: 36, borderRadius: 10, backgroundColor: '#E0F2FE', alignItems: 'center', justifyContent: 'center' },
@@ -513,9 +534,9 @@ const styles = StyleSheet.create({
   dateDay: { fontSize: 18, fontWeight: '900', color: '#1E40AF', lineHeight: 20 },
   dateMonth: { fontSize: 10, fontWeight: '700', color: '#3B82F6', textTransform: 'uppercase' },
   modeBox: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#E2E8F0', flexShrink: 0 },
-  logMeta: { flex: 1, gap: 3 },
+  logMeta: { flex: 1, minWidth: 0, gap: 4 },
   logSite: { fontSize: 13, fontWeight: '700', color: '#0F172A' },
-  logBadges: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  logBadges: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
   shiftBadge: { paddingHorizontal: 7, paddingVertical: 2.5, borderRadius: 5, borderWidth: 1 },
   shiftFull: { backgroundColor: '#F0FDF4', borderColor: '#BBF7D0' },
   shiftHalf: { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' },
@@ -525,12 +546,12 @@ const styles = StyleSheet.create({
   otBadge: { flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: '#FFFBEB', paddingHorizontal: 6, paddingVertical: 2.5, borderRadius: 5, borderWidth: 1, borderColor: '#FDE68A' },
   otText: { fontSize: 10, fontWeight: '700', color: '#D97706' },
   noteText: { fontSize: 11, color: '#94A3B8', fontStyle: 'italic' },
-  payTopRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  payDateTitle: { fontSize: 12.5, fontWeight: '700', color: '#0F172A' },
-  payModeText: { fontSize: 11, fontWeight: '700', letterSpacing: 0.2 },
+  payTopRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 6, rowGap: 3 },
+  payDateTitle: { fontSize: 12.5, fontWeight: '700', color: '#0F172A', flexShrink: 0 },
+  payModeBadge: { fontSize: 10, fontWeight: '700', letterSpacing: 0.2, paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 5, borderWidth: 1, overflow: 'hidden' },
   payNarration: { fontSize: 12.5, color: '#475569', fontWeight: '500', lineHeight: 17 },
   payMeta: { fontSize: 11, color: '#94A3B8', fontWeight: '500' },
-  logAmount: { alignItems: 'flex-end', gap: 2 },
+  logAmount: { alignItems: 'flex-end', gap: 2, flexShrink: 0 },
   logAmountVal: { fontSize: 14, fontWeight: '900', color: '#2563EB' },
   logAmountLabel: { fontSize: 10, fontWeight: '600', color: '#94A3B8' },
   payAmountVal: { fontSize: 14, fontWeight: '900', color: '#16A34A' },

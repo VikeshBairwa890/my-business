@@ -44,7 +44,7 @@ export class WorkerPdfService {
       where: {
         orgId: worker.orgId,
         workerId: worker.id,
-        kind: 'WAGE_PAYMENT',
+        kind: { in: ['WAGE_PAYMENT', 'EXPENSE'] },
         date: { gte: startDate, lte: endDate },
         voidedAt: null,
       },
@@ -66,7 +66,14 @@ export class WorkerPdfService {
       totalEarned += Number(a.amount || 0);
     }
 
-    const totalPaid = entries.reduce((sum, e) => sum + Number(e.amount || 0), 0);
+    let totalPaid = 0;
+    for (const e of entries) {
+      if (e.kind === 'EXPENSE') {
+        totalEarned += Number(e.amount || 0);
+      } else {
+        totalPaid += Number(e.amount || 0);
+      }
+    }
     const balance = totalEarned - totalPaid;
     const dailyRate = Number(worker.dailyRate);
     const overtimeRate = Number(worker.overtimeRate);

@@ -309,13 +309,17 @@ export function AccountLedgerPage({
     }
 
     for (const e of activeEntries) {
-      if (e.worker_id !== selectedWorkerId || e.kind !== 'WAGE_PAYMENT') continue;
+      if (e.worker_id !== selectedWorkerId) continue;
+      if (e.kind !== 'WAGE_PAYMENT' && e.kind !== 'EXPENSE') continue;
       const amt = Number(e.amount || 0);
       const ymd = String(e.date || '').slice(0, 10);
-      if (from && ymd && ymd < from) {
-        openingPaid += amt;
-      } else if ((!from || (ymd && ymd >= from)) && (!to || (ymd && ymd <= to))) {
-        periodPaid += amt;
+      const inRange = (!from || (ymd && ymd >= from)) && (!to || (ymd && ymd <= to));
+      if (e.kind === 'EXPENSE') {
+        if (from && ymd && ymd < from) openingEarned += amt;
+        else if (inRange) periodEarned += amt;
+      } else {
+        if (from && ymd && ymd < from) openingPaid += amt;
+        else if (inRange) periodPaid += amt;
       }
     }
 
@@ -328,17 +332,18 @@ export function AccountLedgerPage({
       .filter(
         (e) =>
           e.worker_id === selectedWorkerId &&
-          (e.kind === 'WAGE_PAYMENT' || e.kind === 'RECEIPT') &&
+          (e.kind === 'WAGE_PAYMENT' || e.kind === 'EXPENSE' || e.kind === 'RECEIPT') &&
           matchesDateFilter(e.date, customFrom, customTo)
       )
       .sort((a, b) => getSortTs(b) - getSortTs(a))
       .map((e) => {
         const amt = Number(e.amount || 0);
         const isIn = e.kind === 'RECEIPT';
+        const isWorkerExp = e.kind === 'EXPENSE';
         const siteName = siteMap.get(e.site_id) || 'Work Site';
         const narration = extractPaymentNarration(
           e.description,
-          isIn ? 'Payment Received' : 'Wage Paid'
+          isWorkerExp ? 'Worker Expense / Kiraya' : isIn ? 'Payment Received' : 'Wage Paid'
         );
         const cleanRef = e.reference ? String(e.reference).replace(/\[doc:[^\]]+\]/g, '').trim() : '';
 
@@ -346,16 +351,16 @@ export function AccountLedgerPage({
           id: e.id,
           rawEntry: e,
           date: formatDateLabel(e.date),
-          badgeText: isIn ? 'Received' : 'Paid',
-          badgeBg: isIn ? '#DCFCE7' : '#FEE2E2',
-          badgeColor: isIn ? '#15803D' : '#DC2626',
+          badgeText: isWorkerExp ? 'Kiraya / Exp' : isIn ? 'Received' : 'Paid',
+          badgeBg: isWorkerExp ? '#FEF3C7' : isIn ? '#DCFCE7' : '#FEE2E2',
+          badgeColor: isWorkerExp ? '#B45309' : isIn ? '#15803D' : '#DC2626',
           mode: e.mode || 'CASH',
           sitePartyLine: siteName,
           narration: cleanRef ? `${narration} • Ref: ${cleanRef}` : narration,
           amount: amt,
-          amountPrefix: isIn ? '+' : '-',
-          amountColor: isIn ? '#15803D' : '#DC2626',
-          amountSubLabel: isIn ? 'Received Back' : 'Paid to Worker',
+          amountPrefix: isWorkerExp || isIn ? '+' : '-',
+          amountColor: isWorkerExp ? '#B45309' : isIn ? '#15803D' : '#DC2626',
+          amountSubLabel: isWorkerExp ? 'Added to Worker' : isIn ? 'Received Back' : 'Paid to Worker',
         };
       });
 

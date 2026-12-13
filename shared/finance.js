@@ -15,22 +15,26 @@ export function siteSummary(site, attendance, entries) {
   const labour = attendance.filter(a => a.site_id === site.id).reduce((s, a) => s + Number(a.amount), 0);
   const contract = Number(site.contract_amount) + sum('EXTRA');
   const material = sum('MATERIAL'), expenses = sum('EXPENSE');
+  const workerExpenses = rows.filter(e => e.kind === 'EXPENSE' && (e.worker_id || e.workerId)).reduce((a, e) => a + Number(e.amount), 0);
+  const supplierExpenses = expenses - workerExpenses;
   const cost = labour + material + expenses;
   const received = sum('RECEIPT'), wagesPaid = sum('WAGE_PAYMENT'), suppliersPaid = sum('SUPPLIER_PAYMENT');
   const remaining = site.status === 'COMPLETED' ? 0 : Number(site.remaining_estimate);
   return {
     contract, labour, material, expenses, cost, received, wagesPaid, suppliersPaid,
-    ownerBalance: contract - received, labourBalance: labour - wagesPaid,
-    supplierBalance: material + expenses - suppliersPaid,
+    ownerBalance: contract - received, labourBalance: labour + workerExpenses - wagesPaid,
+    supplierBalance: material + supplierExpenses - suppliersPaid,
     cash: received - wagesPaid - suppliersPaid,
     profit: contract - cost - remaining, remaining,
     final: site.status === 'COMPLETED'
   };
 }
 export function workerSummary(worker, attendance, entries) {
-  const earned = attendance.filter(a => a.worker_id === worker.id).reduce((s, a) => s + Number(a.amount), 0);
-  const paid = entries.filter(e => e.worker_id === worker.id && e.kind === 'WAGE_PAYMENT' && !e.voided_at).reduce((s, e) => s + Number(e.amount), 0);
-  return { earned, paid, balance: earned - paid };
+  const attendanceEarned = attendance.filter(a => a.worker_id === worker.id).reduce((s, a) => s + Number(a.amount), 0);
+  const expenses = entries.filter(e => (e.worker_id || e.workerId) === worker.id && e.kind === 'EXPENSE' && !e.voided_at).reduce((s, e) => s + Number(e.amount), 0);
+  const earned = attendanceEarned + expenses;
+  const paid = entries.filter(e => (e.worker_id || e.workerId) === worker.id && e.kind === 'WAGE_PAYMENT' && !e.voided_at).reduce((s, e) => s + Number(e.amount), 0);
+  return { earned, attendanceEarned, expenses, paid, balance: earned - paid };
 }
 export function reportText(data, siteId) {
   const sites = siteId ? data.sites.filter(s => s.id === siteId) : data.sites;

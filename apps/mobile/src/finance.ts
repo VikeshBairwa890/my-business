@@ -4,9 +4,73 @@ import * as Finance from '../../../shared/finance.js';
 export const money: (amount: number | bigint) => string = Finance.money;
 export const paise: (text: string) => number = Finance.paise;
 export const wages: (units: number, overtimeMinutes: number, dailyRate: number, overtimeRate: number) => number = Finance.wages;
-export const siteSummary: (site: any, attendance: any[], entries: any[]) => any = Finance.siteSummary;
-export const workerSummary: (worker: any, attendance: any[], entries: any[]) => any = Finance.workerSummary;
 export const reportText: (data: any, siteId?: string) => string = Finance.reportText;
+
+export function siteSummary(site: any, attendance: any[] = [], entries: any[] = []) {
+  const rows = (entries || []).filter(
+    (e) => (e.site_id || e.siteId) === site.id && !e.voided_at && !e.voidedAt
+  );
+  const sum = (kind: string) =>
+    rows.filter((e) => e.kind === kind).reduce((a, e) => a + Number(e.amount || 0), 0);
+  const labour = (attendance || [])
+    .filter((a) => (a.site_id || a.siteId) === site.id)
+    .reduce((s, a) => s + Number(a.amount || 0), 0);
+  const contract = Number(site.contract_amount || 0) + sum('EXTRA');
+  const material = sum('MATERIAL');
+  const expenses = sum('EXPENSE');
+  const workerExpenses = rows
+    .filter((e) => e.kind === 'EXPENSE' && (e.worker_id || e.workerId))
+    .reduce((a, e) => a + Number(e.amount || 0), 0);
+  const supplierExpenses = expenses - workerExpenses;
+  const cost = labour + material + expenses;
+  const received = sum('RECEIPT');
+  const wagesPaid = sum('WAGE_PAYMENT');
+  const suppliersPaid = sum('SUPPLIER_PAYMENT');
+  const remaining = site.status === 'COMPLETED' ? 0 : Number(site.remaining_estimate || 0);
+  return {
+    contract,
+    labour,
+    material,
+    expenses,
+    cost,
+    received,
+    wagesPaid,
+    suppliersPaid,
+    ownerBalance: contract - received,
+    labourBalance: labour + workerExpenses - wagesPaid,
+    supplierBalance: material + supplierExpenses - suppliersPaid,
+    cash: received - wagesPaid - suppliersPaid,
+    profit: contract - cost - remaining,
+    remaining,
+    final: site.status === 'COMPLETED',
+  };
+}
+
+export function workerSummary(worker: any, attendance: any[] = [], entries: any[] = []) {
+  const attendanceEarned = (attendance || [])
+    .filter((a) => (a.worker_id || a.workerId) === worker.id)
+    .reduce((s, a) => s + Number(a.amount || 0), 0);
+  const expenses = (entries || [])
+    .filter(
+      (e) =>
+        (e.worker_id || e.workerId) === worker.id &&
+        e.kind === 'EXPENSE' &&
+        !e.voided_at &&
+        !e.voidedAt
+    )
+    .reduce((s, e) => s + Number(e.amount || 0), 0);
+  const earned = attendanceEarned + expenses;
+  const paid = (entries || [])
+    .filter(
+      (e) =>
+        (e.worker_id || e.workerId) === worker.id &&
+        e.kind === 'WAGE_PAYMENT' &&
+        !e.voided_at &&
+        !e.voidedAt
+    )
+    .reduce((s, e) => s + Number(e.amount || 0), 0);
+  return { earned, attendanceEarned, expenses, paid, balance: earned - paid };
+}
 
 /**
  * Sanitizes rupee amount input to digits with at most 2 decimal places (e.g. "100.55").

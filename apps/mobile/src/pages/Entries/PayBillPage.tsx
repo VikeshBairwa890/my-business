@@ -57,6 +57,7 @@ export function PayBillPage({
   const unpaidBills = useMemo(() => {
     return data.entries.filter((e) => {
       if (e.voided_at || !['MATERIAL', 'EXPENSE'].includes(e.kind)) return false;
+      if (e.kind === 'EXPENSE' && (e.worker_id || e.workerId)) return false;
       const paid = data.entries
         .filter((p) => !p.voided_at && p.kind === 'SUPPLIER_PAYMENT' && p.linked_entry_id === e.id)
         .reduce((sum, p) => sum + Number(p.amount || 0), 0);

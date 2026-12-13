@@ -44,7 +44,8 @@ export interface WagePaymentPageProps {
   workerId?: string;
 }
 
-type DropdownKind = 'SITE' | 'WORKER' | 'MODE';
+type DropdownKind = 'SITE' | 'WORKER' | 'MODE' | 'TYPE';
+type EntryKindOption = 'WAGE_PAYMENT' | 'EXPENSE';
 
 interface AnchorRect {
   x: number;
@@ -58,6 +59,32 @@ const PAYMENT_MODES = [
   { key: 'UPI', label: 'UPI', icon: 'qr-code-outline' },
   { key: 'BANK', label: 'Bank', icon: 'business-outline' },
   { key: 'CHEQUE', label: 'Cheque', icon: 'receipt-outline' },
+];
+
+const ENTRY_TYPES: Array<{
+  key: EntryKindOption;
+  label: string;
+  shortLabel: string;
+  subtitle: string;
+  icon: string;
+  color: string;
+}> = [
+  {
+    key: 'WAGE_PAYMENT',
+    label: 'Wage Paid (-)',
+    shortLabel: 'Wage Paid (-)',
+    subtitle: 'Paid to worker (reduces due)',
+    icon: 'cash-outline',
+    color: '#16A34A',
+  },
+  {
+    key: 'EXPENSE',
+    label: 'Expense / Kiraya (+)',
+    shortLabel: 'Kiraya / Expense (+)',
+    subtitle: 'Worker spent on site (adds to due)',
+    icon: 'receipt-outline',
+    color: '#D97706',
+  },
 ];
 
 export function WagePaymentPage({
@@ -95,6 +122,7 @@ export function WagePaymentPage({
   const [formDate, setFormDate] = useState(today());
   const [formAmount, setFormAmount] = useState('');
   const [formMode, setFormMode] = useState('CASH');
+  const [formEntryType, setFormEntryType] = useState<EntryKindOption>('WAGE_PAYMENT');
   const [formNotes, setFormNotes] = useState('');
 
   // Floating Dropdown & Calendar State
@@ -105,6 +133,7 @@ export function WagePaymentPage({
   const siteTriggerRef = useRef<View>(null);
   const workerTriggerRef = useRef<View>(null);
   const modeTriggerRef = useRef<View>(null);
+  const typeTriggerRef = useRef<View>(null);
 
   // Keyboard awareness for Native & Mobile Web
   const scrollRef = useRef<ScrollView>(null);
@@ -194,10 +223,17 @@ export function WagePaymentPage({
     [formMode]
   );
 
+  const selectedTypeObj = useMemo(
+    () => ENTRY_TYPES.find((t) => t.key === formEntryType) || ENTRY_TYPES[0],
+    [formEntryType]
+  );
+
   const recentWagePayments = useMemo(() => {
-    const valid = (data.entries || []).filter(
-      (e) => e.kind === 'WAGE_PAYMENT' && !e.voided_at && !e.voidedAt
-    );
+    const valid = (data.entries || []).filter((e) => {
+      if (e.voided_at || e.voidedAt) return false;
+      if (e.kind === 'WAGE_PAYMENT') return true;
+      return e.kind === 'EXPENSE' && Boolean(e.worker_id || e.workerId);
+    });
     return sortEntriesNewestFirst(valid).slice(0, 10);
   }, [data.entries]);
 
@@ -213,18 +249,21 @@ export function WagePaymentPage({
     }
     const cleanAmount = formAmount.trim();
     if (!cleanAmount || Number(cleanAmount) <= 0) {
-      showToast('Please enter a valid payment amount', 'e');
+      showToast('Please enter a valid amount', 'e');
       return;
     }
 
     Keyboard.dismiss();
-    const cleanDescription = formNotes.trim() || 'Labour Wage Payment';
+    const isExp = formEntryType === 'EXPENSE';
+    const cleanDescription =
+      formNotes.trim() || (isExp ? 'Worker Expense' : 'Labour Wage Payment');
 
     const ok = await onSave({
+      entry_kind: formEntryType,
       site_id: formSiteId,
       worker_id: formWorkerId,
       date: formDate,
-      party: selectedWorker?.name || 'Worker Wage',
+      party: selectedWorker?.name || (isExp ? 'Worker Expense' : 'Worker Wage'),
       amount: cleanAmount,
       mode: formMode,
       reference: '',
@@ -240,15 +279,20 @@ export function WagePaymentPage({
   const menuPositionStyle = useMemo(() => {
     if (!dropdownAnchor) return {};
     const maxMenuH = 220;
+    const menuWidth = Math.min(windowWidth - 16, Math.max(dropdownAnchor.width, 235));
     const spaceBelow = windowHeight - (dropdownAnchor.y + dropdownAnchor.height);
     const openUpward = spaceBelow < maxMenuH + 16 && dropdownAnchor.y > spaceBelow;
-    const left = Math.max(8, Math.min(dropdownAnchor.x, windowWidth - dropdownAnchor.width - 8));
+    const preferredLeft =
+      dropdownAnchor.x + menuWidth <= windowWidth - 8
+        ? dropdownAnchor.x
+        : dropdownAnchor.x + dropdownAnchor.width - menuWidth;
+    const left = Math.max(8, Math.min(preferredLeft, windowWidth - menuWidth - 8));
     if (openUpward) {
       return {
         position: 'absolute' as const,
         bottom: Math.max(12, windowHeight - dropdownAnchor.y + 4),
         left,
-        width: dropdownAnchor.width,
+        width: menuWidth,
         maxHeight: Math.min(maxMenuH, Math.max(120, dropdownAnchor.y - 16)),
       };
     }
@@ -256,7 +300,7 @@ export function WagePaymentPage({
       position: 'absolute' as const,
       top: dropdownAnchor.y + dropdownAnchor.height + 4,
       left,
-      width: dropdownAnchor.width,
+      width: menuWidth,
       maxHeight: Math.min(maxMenuH, Math.max(120, spaceBelow - 16)),
     };
   }, [dropdownAnchor, windowHeight, windowWidth]);
@@ -408,29 +452,60 @@ export function WagePaymentPage({
                 </View>
               </View>
 
-              {/* Payment Mode Dropdown */}
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Payment Mode *</Text>
-                <View ref={modeTriggerRef} collapsable={false}>
-                  <Pressable
-                    onPress={() => openMenu('MODE', modeTriggerRef)}
-                    style={[
-                      styles.dropdownTrigger,
-                      openDropdown === 'MODE' && styles.dropdownTriggerActive,
-                    ]}
-                  >
-                    <View style={styles.dropdownLeft}>
-                      <AppIcon name={selectedModeObj.icon} size={17} color="#16A34A" />
-                      <Text style={styles.dropdownText} numberOfLines={1}>
-                        {selectedModeObj.label}
-                      </Text>
-                    </View>
-                    <AppIcon
-                      name={openDropdown === 'MODE' ? 'chevron-up' : 'chevron-down'}
-                      size={16}
-                      color="#64748B"
-                    />
-                  </Pressable>
+              {/* Payment Mode (1st) & Entry Type (2nd) Side by Side */}
+              <View style={styles.twoColRow}>
+                <View style={[styles.inputGroup, styles.halfCol]}>
+                  <Text style={styles.inputLabel}>Payment Mode *</Text>
+                  <View ref={modeTriggerRef} collapsable={false}>
+                    <Pressable
+                      onPress={() => openMenu('MODE', modeTriggerRef)}
+                      style={[
+                        styles.dropdownTrigger,
+                        openDropdown === 'MODE' && styles.dropdownTriggerActive,
+                      ]}
+                    >
+                      <View style={styles.dropdownLeft}>
+                        <AppIcon name={selectedModeObj.icon} size={16} color="#16A34A" />
+                        <Text style={styles.dropdownText} numberOfLines={1}>
+                          {selectedModeObj.label}
+                        </Text>
+                      </View>
+                      <AppIcon
+                        name={openDropdown === 'MODE' ? 'chevron-up' : 'chevron-down'}
+                        size={15}
+                        color="#64748B"
+                      />
+                    </Pressable>
+                  </View>
+                </View>
+
+                <View style={[styles.inputGroup, styles.halfCol]}>
+                  <Text style={styles.inputLabel}>Entry Type *</Text>
+                  <View ref={typeTriggerRef} collapsable={false}>
+                    <Pressable
+                      onPress={() => openMenu('TYPE', typeTriggerRef)}
+                      style={[
+                        styles.dropdownTrigger,
+                        openDropdown === 'TYPE' && styles.dropdownTriggerActive,
+                      ]}
+                    >
+                      <View style={styles.dropdownLeft}>
+                        <AppIcon
+                          name={selectedTypeObj.icon}
+                          size={16}
+                          color={selectedTypeObj.color}
+                        />
+                        <Text style={styles.dropdownText} numberOfLines={1}>
+                          {selectedTypeObj.shortLabel}
+                        </Text>
+                      </View>
+                      <AppIcon
+                        name={openDropdown === 'TYPE' ? 'chevron-up' : 'chevron-down'}
+                        size={15}
+                        color="#64748B"
+                      />
+                    </Pressable>
+                  </View>
                 </View>
               </View>
 
@@ -442,7 +517,11 @@ export function WagePaymentPage({
                     value={formNotes}
                     onChangeText={setFormNotes}
                     onFocus={() => scrollInputIntoView(300)}
-                    placeholder="e.g. Weekly settlement or advance"
+                    placeholder={
+                      formEntryType === 'EXPENSE'
+                        ? 'e.g. Auto kiraya, tea, hardware'
+                        : 'e.g. Weekly settlement or advance'
+                    }
                     placeholderTextColor="#94A3B8"
                     style={styles.textInput}
                   />
@@ -472,7 +551,9 @@ export function WagePaymentPage({
                   ) : (
                     <>
                       <AppIcon name="checkmark" size={17} color="#FFFFFF" />
-                      <Text style={styles.formSaveBtnText}>Save Payment</Text>
+                      <Text style={styles.formSaveBtnText}>
+                        {formEntryType === 'EXPENSE' ? 'Save Expense' : 'Save Payment'}
+                      </Text>
                     </>
                   )}
                 </Pressable>
@@ -508,6 +589,7 @@ export function WagePaymentPage({
             ) : (
               <View style={styles.recentList}>
                 {recentWagePayments.map((entry) => {
+                  const isExp = entry.kind === 'EXPENSE';
                   const wId = entry.worker_id || entry.workerId;
                   const sId = entry.site_id || entry.siteId;
                   const wName =
@@ -518,7 +600,7 @@ export function WagePaymentPage({
                     data.sites.find((s) => s.id === sId)?.name || 'Site';
                   const narration = extractPaymentNarration(
                     entry.description,
-                    'Labour Wage Payment'
+                    isExp ? 'Worker Expense' : 'Labour Wage Payment'
                   );
                   const modeVisual = getPaymentModeVisual(entry.mode);
                   const dateLabel = String(entry.date || '').slice(0, 10);
@@ -526,8 +608,17 @@ export function WagePaymentPage({
                   return (
                     <View key={entry.id} style={styles.recentItemRow}>
                       <View style={styles.recentItemLeft}>
-                        <View style={styles.recentItemIcon}>
-                          <AppIcon name="person-outline" size={15} color="#16A34A" />
+                        <View
+                          style={[
+                            styles.recentItemIcon,
+                            isExp && { backgroundColor: '#FEF3C7' },
+                          ]}
+                        >
+                          <AppIcon
+                            name={isExp ? 'receipt-outline' : 'person-outline'}
+                            size={15}
+                            color={isExp ? '#B45309' : '#16A34A'}
+                          />
                         </View>
                         <View style={{ flex: 1, minWidth: 0 }}>
                           <Text style={styles.recentItemName} numberOfLines={1}>
@@ -541,15 +632,29 @@ export function WagePaymentPage({
                       </View>
 
                       <View style={styles.recentItemRight}>
-                        <Text style={styles.recentItemAmount}>{money(entry.amount)}</Text>
+                        <Text
+                          style={[
+                            styles.recentItemAmount,
+                            isExp && { color: '#B45309' },
+                          ]}
+                        >
+                          {isExp ? `+${money(entry.amount)}` : money(entry.amount)}
+                        </Text>
                         <View
                           style={[
                             styles.modeBadge,
-                            { backgroundColor: modeVisual.bg, borderColor: modeVisual.border },
+                            isExp
+                              ? { backgroundColor: '#FEF3C7', borderColor: '#FDE68A' }
+                              : { backgroundColor: modeVisual.bg, borderColor: modeVisual.border },
                           ]}
                         >
-                          <Text style={[styles.modeBadgeText, { color: modeVisual.color }]}>
-                            {modeVisual.label}
+                          <Text
+                            style={[
+                              styles.modeBadgeText,
+                              { color: isExp ? '#B45309' : modeVisual.color },
+                            ]}
+                          >
+                            {isExp ? 'Kiraya / Exp' : modeVisual.label}
                           </Text>
                         </View>
                       </View>
@@ -742,6 +847,53 @@ export function WagePaymentPage({
                         </Text>
                       </View>
                       {selected && <AppIcon name="checkmark" size={16} color="#15803D" />}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            )}
+
+            {openDropdown === 'TYPE' && (
+              <ScrollView
+                style={styles.dropdownScroll}
+                nestedScrollEnabled
+                keyboardShouldPersistTaps="handled"
+              >
+                {ENTRY_TYPES.map((t) => {
+                  const selected = t.key === formEntryType;
+                  return (
+                    <Pressable
+                      key={t.key}
+                      onPress={() => {
+                        setFormEntryType(t.key);
+                        setOpenDropdown(null);
+                      }}
+                      style={[
+                        styles.dropdownItem,
+                        selected && styles.dropdownItemSelected,
+                      ]}
+                    >
+                      <View style={styles.dropdownItemLeft}>
+                        <AppIcon
+                          name={t.icon}
+                          size={16}
+                          color={selected ? t.color : '#64748B'}
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            style={[
+                              styles.dropdownItemText,
+                              selected && styles.dropdownItemTextSelected,
+                            ]}
+                          >
+                            {t.label}
+                          </Text>
+                          <Text style={styles.dropdownItemSub} numberOfLines={1}>
+                            {t.subtitle}
+                          </Text>
+                        </View>
+                      </View>
+                      {selected && <AppIcon name="checkmark" size={16} color="#1D4ED8" />}
                     </Pressable>
                   );
                 })}

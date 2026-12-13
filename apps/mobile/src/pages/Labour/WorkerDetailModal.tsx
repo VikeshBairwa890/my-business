@@ -142,11 +142,16 @@ export function WorkerDetailModal({
     return Array.from(map.values()).sort((a, b) => b.days - a.days);
   }, [workerAttendance, data.sites]);
 
-  // Payment History
+  // Payment & Expense History
   const workerPayments = useMemo(() => {
     if (!worker) return [];
     return sortEntriesNewestFirst(
-      data.entries.filter((e) => e.worker_id === worker.id && e.kind === 'WAGE_PAYMENT' && !e.voided_at)
+      data.entries.filter(
+        (e) =>
+          (e.worker_id || e.workerId) === worker.id &&
+          (e.kind === 'WAGE_PAYMENT' || e.kind === 'EXPENSE') &&
+          !e.voided_at
+      )
     );
   }, [data.entries, worker?.id]);
 
@@ -534,22 +539,34 @@ export function WorkerDetailModal({
                 {workerPayments.length > 0 ? (
                   <View style={styles.logList}>
                     {workerPayments.map((p) => {
+                      const isExp = p.kind === 'EXPENSE';
                       const modeVisual = getPaymentModeVisual(p.mode);
-                      const narration = extractPaymentNarration(p.description, 'Labour Wage Payment');
+                      const narration = extractPaymentNarration(
+                        p.description,
+                        isExp ? 'Worker Expense / Kiraya' : 'Labour Wage Payment'
+                      );
                       return (
                         <View key={p.id} style={styles.logCard}>
                           <View style={styles.logCardLeft}>
-                            <View style={[styles.paymentIconBox, { backgroundColor: modeVisual.bg, borderColor: modeVisual.border }]}>
+                            <View
+                              style={[
+                                styles.paymentIconBox,
+                                isExp
+                                  ? { backgroundColor: '#FEF3C7', borderColor: '#FDE68A' }
+                                  : { backgroundColor: modeVisual.bg, borderColor: modeVisual.border },
+                              ]}
+                            >
                               <AppIcon
-                                name={modeVisual.icon as any}
+                                name={(isExp ? 'receipt' : modeVisual.icon) as any}
                                 size={14}
-                                color={modeVisual.color}
+                                color={isExp ? '#B45309' : modeVisual.color}
                               />
                             </View>
 
                             <View style={styles.logMetaCol}>
                               <Text style={styles.logSiteTitle}>
-                                {String(p.date || '').slice(0, 10)} • {modeVisual.label}
+                                {String(p.date || '').slice(0, 10)} •{' '}
+                                {isExp ? `Kiraya / Exp (${modeVisual.label})` : modeVisual.label}
                               </Text>
                               <Text style={styles.paymentMetaDate} numberOfLines={2}>
                                 {narration}{p.reference ? ` • Ref: ${p.reference}` : ''}
@@ -558,8 +575,12 @@ export function WorkerDetailModal({
                           </View>
 
                           <View style={styles.logCardRight}>
-                            <Text style={styles.paymentAmountText}>{money(p.amount)}</Text>
-                            <Text style={styles.paymentAmountLabel}>Paid Out</Text>
+                            <Text style={[styles.paymentAmountText, isExp && { color: '#B45309' }]}>
+                              {isExp ? `+${money(p.amount)}` : money(p.amount)}
+                            </Text>
+                            <Text style={styles.paymentAmountLabel}>
+                              {isExp ? 'Added (+)' : 'Paid Out'}
+                            </Text>
                           </View>
                         </View>
                       );
