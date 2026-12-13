@@ -18,6 +18,7 @@ import { request, saveRememberedEmail, UserInfo } from '../../api';
 import { RedirectingScreen } from '../../components/common/RedirectingScreen';
 import { Colors } from '../../theme/colors';
 import { showToast } from '../../context/ToastContext';
+import { setGlobalLoading } from '../../context/LoaderContext';
 import { requestGoogleAccessToken } from './googleAuth';
 
 export type UnifiedAuthMode = 'login' | 'signup';
@@ -163,22 +164,31 @@ export function UnifiedAuthPage({
   async function handleGoogleAuth() {
     if (busy || googleBusy || isRedirecting) return;
     setGoogleBusy(true);
+    let loaderActive = false;
 
     try {
       const accessToken = await requestGoogleAccessToken();
-      const result = await request('/auth/google', null, {
-        accessToken,
-        organization: mode === 'signup' ? organization.trim() : undefined,
-      });
+      setGlobalLoading(true, 'Signing in with Google');
+      loaderActive = true;
+      const result = await request(
+        '/auth/google',
+        null,
+        {
+          accessToken,
+          organization: mode === 'signup' ? organization.trim() : undefined,
+        },
+        { loadingMessage: 'Signing in with Google' }
+      );
 
-      setRedirectTitle(result.isNewUser ? 'Account Created!' : 'Welcome Back!');
-      setRedirectSubtitle('Opening your contractor workspace and financial ledger...');
-      setIsRedirecting(true);
-      await new Promise((r) => setTimeout(r, 300));
       await onLogin(result.token, result.user);
+      showToast(result.isNewUser ? 'Account created successfully!' : 'Signed in successfully!', 's');
     } catch (err: any) {
       setAuthError(err?.message || 'Google Sign-In failed. Please try again.');
       setIsRedirecting(false);
+    } finally {
+      if (loaderActive) {
+        setGlobalLoading(false);
+      }
       setGoogleBusy(false);
     }
   }
@@ -197,21 +207,23 @@ export function UnifiedAuthPage({
     }
 
     setBusy(true);
+    setGlobalLoading(true, 'Signing in');
 
     try {
-      const result = await request('/auth/login', null, {
-        email: cleanEmail,
-        password,
-      });
+      const result = await request(
+        '/auth/login',
+        null,
+        { email: cleanEmail, password },
+        { loadingMessage: 'Signing in' }
+      );
 
-      setRedirectTitle('Welcome Back!');
-      setRedirectSubtitle('Opening your contractor workspace and financial ledger...');
-      setIsRedirecting(true);
-      await new Promise((r) => setTimeout(r, 300));
       await onLogin(result.token, result.user);
+      showToast('Welcome back!', 's');
     } catch (err: any) {
       setAuthError(err?.message || 'Invalid email or password.');
       setIsRedirecting(false);
+    } finally {
+      setGlobalLoading(false);
       setBusy(false);
     }
   }
@@ -256,11 +268,15 @@ export function UnifiedAuthPage({
 
     const cleanEmail = email.trim().toLowerCase();
     setBusy(true);
+    setGlobalLoading(true, 'Sending OTP');
 
     try {
-      const res = await request('/auth/register/request-otp', null, {
-        email: cleanEmail,
-      });
+      const res = await request(
+        '/auth/register/request-otp',
+        null,
+        { email: cleanEmail },
+        { loadingMessage: 'Sending OTP' }
+      );
       setOtp('');
       setSignUpStep(2);
       setOtpTimer(res.expiresInSeconds || OTP_SECONDS);
@@ -271,6 +287,7 @@ export function UnifiedAuthPage({
     } catch (err: any) {
       setAuthError(err?.message || 'Unable to send verification code');
     } finally {
+      setGlobalLoading(false);
       setBusy(false);
     }
   }
@@ -278,11 +295,15 @@ export function UnifiedAuthPage({
   async function handleResendOtp() {
     if (!canResend || busy || googleBusy || isRedirecting) return;
     setBusy(true);
+    setGlobalLoading(true, 'Resending OTP');
 
     try {
-      const res = await request('/auth/register/request-otp', null, {
-        email: email.trim().toLowerCase(),
-      });
+      const res = await request(
+        '/auth/register/request-otp',
+        null,
+        { email: email.trim().toLowerCase() },
+        { loadingMessage: 'Resending OTP' }
+      );
       setOtp('');
       setOtpTimer(res.expiresInSeconds || OTP_SECONDS);
       setCanResend(false);
@@ -294,6 +315,7 @@ export function UnifiedAuthPage({
         setSignUpStep(1);
       }
     } finally {
+      setGlobalLoading(false);
       setBusy(false);
     }
   }
@@ -313,25 +335,30 @@ export function UnifiedAuthPage({
     }
 
     setBusy(true);
+    setGlobalLoading(true, 'Verifying OTP');
 
     try {
-      const result = await request('/auth/register', null, {
-        name: name.trim(),
-        organization: organization.trim(),
-        phone: phone.trim(),
-        email: email.trim().toLowerCase(),
-        password,
-        otp: cleanOtp,
-      });
+      const result = await request(
+        '/auth/register',
+        null,
+        {
+          name: name.trim(),
+          organization: organization.trim(),
+          phone: phone.trim(),
+          email: email.trim().toLowerCase(),
+          password,
+          otp: cleanOtp,
+        },
+        { loadingMessage: 'Verifying OTP' }
+      );
 
-      setRedirectTitle('Account Created Successfully!');
-      setRedirectSubtitle('Setting up your contractor workspace and database ledger...');
-      setIsRedirecting(true);
-      await new Promise((r) => setTimeout(r, 300));
       await onLogin(result.token, result.user);
+      showToast('Account created successfully!', 's');
     } catch (err: any) {
       setAuthError(err?.message || 'Verification failed. Please check your OTP.');
       setIsRedirecting(false);
+    } finally {
+      setGlobalLoading(false);
       setBusy(false);
     }
   }

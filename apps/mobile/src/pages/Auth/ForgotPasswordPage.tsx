@@ -17,6 +17,7 @@ import { AppIcon } from '../../components/icons/AppIcon';
 import { request } from '../../api';
 import { Colors } from '../../theme/colors';
 import { showToast } from '../../context/ToastContext';
+import { setGlobalLoading } from '../../context/LoaderContext';
 
 interface ForgotPasswordPageProps {
   onNavigateToLogin: () => void;
@@ -129,16 +130,24 @@ export function ForgotPasswordPage({ onNavigateToLogin }: ForgotPasswordPageProp
     }
 
     setBusy(true);
+    setGlobalLoading(true, 'Sending OTP');
 
     try {
-      await request('/auth/forgot-password', null, { email: cleanEmail });
+      await request(
+        '/auth/forgot-password',
+        null,
+        { email: cleanEmail },
+        { loadingMessage: 'Sending OTP' }
+      );
       setStep(2);
       setResendTimer(30);
       setCanResend(false);
+      showToast('Verification code sent to your email', 's');
       setTimeout(() => otpInputRef.current?.focus(), 300);
     } catch (err: any) {
       showToast(err.message || 'Unable to find an account with this email', 'e');
     } finally {
+      setGlobalLoading(false);
       setBusy(false);
     }
   }
@@ -147,15 +156,22 @@ export function ForgotPasswordPage({ onNavigateToLogin }: ForgotPasswordPageProp
   async function handleResendOtp() {
     if (!canResend || busy) return;
     setBusy(true);
+    setGlobalLoading(true, 'Resending OTP');
 
     try {
-      await request('/auth/forgot-password', null, { email: email.trim().toLowerCase() });
+      await request(
+        '/auth/forgot-password',
+        null,
+        { email: email.trim().toLowerCase() },
+        { loadingMessage: 'Resending OTP' }
+      );
       setResendTimer(30);
       setCanResend(false);
       showToast('Verification code resent', 's');
     } catch (err: any) {
       showToast(err.message || 'Failed to resend code. Please try again', 'e');
     } finally {
+      setGlobalLoading(false);
       setBusy(false);
     }
   }
@@ -180,18 +196,26 @@ export function ForgotPasswordPage({ onNavigateToLogin }: ForgotPasswordPageProp
     }
 
     setBusy(true);
+    setGlobalLoading(true, 'Resetting password');
 
     try {
-      await request('/auth/reset-password', null, {
-        email: email.trim().toLowerCase(),
-        otp: otp.trim(),
-        newPassword,
-      });
+      await request(
+        '/auth/reset-password',
+        null,
+        {
+          email: email.trim().toLowerCase(),
+          otp: otp.trim(),
+          newPassword,
+        },
+        { loadingMessage: 'Resetting password' }
+      );
 
       setStep(3);
+      showToast('Password reset successfully!', 's');
     } catch (err: any) {
       showToast(err.message || 'Password reset failed. Please check the code', 'e');
     } finally {
+      setGlobalLoading(false);
       setBusy(false);
     }
   }
