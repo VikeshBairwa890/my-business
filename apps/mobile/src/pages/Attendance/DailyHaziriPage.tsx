@@ -17,7 +17,6 @@ import { TopNavBar } from '../../components/common/TopNavBar';
 import { CalendarPickerModal } from '../../components/common/CalendarPickerModal';
 import { VoiceAttendanceModal } from '../../components/attendance/VoiceAttendanceModal';
 import { Snapshot, Row } from '../../types';
-import { money } from '../../finance';
 import { today } from '../../forms';
 import { useLanguage } from '../../i18n';
 import { showToast } from '../../context/ToastContext';
@@ -74,7 +73,6 @@ export function DailyHaziriPage({
   const { lang } = useLanguage();
   const currentDate = today();
   const [selectedDate, setSelectedDate] = useState<string>(currentDate);
-  const [statusFilter, setStatusFilter] = useState<'ALL' | '1' | '0.5' | '0' | 'UNMARKED'>('ALL');
   const [search, setSearch] = useState('');
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false);
@@ -136,26 +134,6 @@ export function DailyHaziriPage({
     );
   }, [data.attendance, selectedDate]);
 
-  // Statistics for selected date
-  const stats = useMemo(() => {
-    const presentRecords = selectedDateRecords.filter((a) => Number(a.units) === 1);
-    const halfDayRecords = selectedDateRecords.filter((a) => Number(a.units) === 0.5);
-    const absentRecords = selectedDateRecords.filter((a) => Number(a.units) === 0);
-    const totalWage = selectedDateRecords.reduce((sum, a) => sum + Number(a.amount || 0), 0);
-    const markedWorkerIds = new Set(selectedDateRecords.map((a) => a.worker_id));
-    const pendingCount = activeWorkers.filter((w) => !markedWorkerIds.has(w.id)).length;
-
-    return {
-      present: presentRecords.length,
-      halfDay: halfDayRecords.length,
-      absent: absentRecords.length,
-      totalWage,
-      pendingCount,
-      totalActive: activeWorkers.length,
-      markedCount: selectedDateRecords.length,
-    };
-  }, [selectedDateRecords, activeWorkers]);
-
   // Unified Workers List (with attendance details attached)
   const workerList = useMemo(() => {
     const list = activeWorkers.map((w) => {
@@ -180,17 +158,6 @@ export function DailyHaziriPage({
 
     let filtered = list;
 
-    // Filter by status tab
-    if (statusFilter === '1') {
-      filtered = filtered.filter((i) => i.statusType === 'PRESENT');
-    } else if (statusFilter === '0.5') {
-      filtered = filtered.filter((i) => i.statusType === 'HALF');
-    } else if (statusFilter === '0') {
-      filtered = filtered.filter((i) => i.statusType === 'ABSENT');
-    } else if (statusFilter === 'UNMARKED') {
-      filtered = filtered.filter((i) => i.statusType === 'UNMARKED');
-    }
-
     // Filter by search query
     if (query) {
       filtered = filtered.filter((i) => {
@@ -204,7 +171,7 @@ export function DailyHaziriPage({
     }
 
     return filtered;
-  }, [activeWorkers, selectedDateRecords, statusFilter, query, data.sites]);
+  }, [activeWorkers, selectedDateRecords, query, data.sites]);
 
   const handlePrevDay = () => setSelectedDate((d) => shiftDate(d, -1));
   const handleNextDay = () => {
@@ -278,101 +245,7 @@ export function DailyHaziriPage({
             </Pressable>
           </View>
 
-          {/* 2. INTERACTIVE STATUS FILTER CHIPS (Single Clean Row) */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.statusChipsRow}
-          >
-            <Pressable
-              onPress={() => setStatusFilter('ALL')}
-              style={[
-                styles.statusChip,
-                statusFilter === 'ALL' && styles.statusChipActiveAll,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.statusChipText,
-                  statusFilter === 'ALL' && styles.statusChipTextActive,
-                ]}
-              >
-                {lang === 'hi' ? 'सभी' : 'All'} ({activeWorkers.length})
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => setStatusFilter('1')}
-              style={[
-                styles.statusChip,
-                statusFilter === '1' && styles.statusChipActiveAll,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.statusChipText,
-                  statusFilter === '1' && styles.statusChipTextActive,
-                ]}
-              >
-                {lang === 'hi' ? 'उपस्थित' : 'Present'} ({stats.present})
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => setStatusFilter('0.5')}
-              style={[
-                styles.statusChip,
-                statusFilter === '0.5' && styles.statusChipActiveAll,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.statusChipText,
-                  statusFilter === '0.5' && styles.statusChipTextActive,
-                ]}
-              >
-                {lang === 'hi' ? 'हाफ डे' : 'Half Day'} ({stats.halfDay})
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => setStatusFilter('0')}
-              style={[
-                styles.statusChip,
-                statusFilter === '0' && styles.statusChipActiveAll,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.statusChipText,
-                  statusFilter === '0' && styles.statusChipTextActive,
-                ]}
-              >
-                {lang === 'hi' ? 'अनुपस्थित' : 'Absent'} ({stats.absent})
-              </Text>
-            </Pressable>
-
-            {stats.pendingCount > 0 && (
-              <Pressable
-                onPress={() => setStatusFilter('UNMARKED')}
-                style={[
-                  styles.statusChip,
-                  statusFilter === 'UNMARKED' && styles.statusChipActiveAll,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.statusChipText,
-                    statusFilter === 'UNMARKED' && styles.statusChipTextActive,
-                  ]}
-                >
-                  {lang === 'hi' ? 'बाकी' : 'Pending'} ({stats.pendingCount})
-                </Text>
-              </Pressable>
-            )}
-          </ScrollView>
-
-          {/* 3. COMPACT SEARCH BAR WITH INTEGRATED VOICE MIC */}
+          {/* 2. COMPACT SEARCH BAR WITH INTEGRATED VOICE MIC */}
           <View style={styles.searchBar}>
             <AppIcon name="search" size={15} color="#94A3B8" />
             <TextInput
@@ -663,68 +536,7 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
 
-  // 2. Status Chips Horizontal Scroll
-  statusChipsRow: {
-    flexDirection: 'row',
-    gap: 6,
-    paddingVertical: 2,
-  },
-  statusChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  statusChipPresent: {
-    backgroundColor: '#F0FDF4',
-    borderColor: '#BBF7D0',
-  },
-  statusChipHalf: {
-    backgroundColor: '#FFFBEB',
-    borderColor: '#FDE68A',
-  },
-  statusChipAbsent: {
-    backgroundColor: '#FEF2F2',
-    borderColor: '#FECACA',
-  },
-  statusChipPending: {
-    backgroundColor: '#F8FAFC',
-    borderColor: '#E2E8F0',
-  },
-  statusChipActiveAll: {
-    backgroundColor: '#2563EB',
-    borderColor: '#2563EB',
-  },
-  statusChipActivePresent: {
-    backgroundColor: '#16A34A',
-    borderColor: '#16A34A',
-  },
-  statusChipActiveHalf: {
-    backgroundColor: '#D97706',
-    borderColor: '#D97706',
-  },
-  statusChipActiveAbsent: {
-    backgroundColor: '#DC2626',
-    borderColor: '#DC2626',
-  },
-  statusChipActivePending: {
-    backgroundColor: '#475569',
-    borderColor: '#475569',
-  },
-  statusChipText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#64748B',
-  },
-  statusChipTextActive: {
-    color: '#FFFFFF',
-  },
-
-  // 3. Compact Search Bar with Integrated Mic
+  // 2. Compact Search Bar with Integrated Mic
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
