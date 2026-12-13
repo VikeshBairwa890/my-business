@@ -44,28 +44,13 @@ export function getApiBaseUrl(): string {
     return activeCustomApiUrl;
   }
 
-  // 1. Web browser running locally (localhost or local LAN IP):
-  // Always connect directly to port 4000 to avoid tunnel latency and 408 timeouts
-  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location) {
-    const hostname = window.location.hostname || 'localhost';
-    if (
-      hostname === 'localhost' ||
-      hostname === '127.0.0.1' ||
-      /^192\.168\./.test(hostname) ||
-      /^10\./.test(hostname) ||
-      /^172\.(1[6-9]|2\d|3[01])\./.test(hostname)
-    ) {
-      return `http://${hostname}:4000`;
-    }
-  }
-
-  // 2. Explicit env URL takes priority (Production & Remote dev configuration)
+  // 1. Explicit env URL takes priority (Production & Remote dev configuration)
   const envUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
   if (envUrl) {
     return envUrl.replace(/\/$/, '');
   }
 
-  // 3. Web browser fallback: Always use window.location.hostname for seamless local/prod web preview
+  // 2. Web browser fallback: Always use window.location.hostname for seamless local/prod web preview
   if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location) {
     const hostname = window.location.hostname || 'localhost';
     return `http://${hostname}:4000`;
