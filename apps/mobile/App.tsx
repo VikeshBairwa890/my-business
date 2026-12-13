@@ -1397,8 +1397,8 @@ function MainApp() {
     siteId?: string,
     workerId?: string,
     bill?: Row
-  ) {
-    if (!data || busy) return;
+  ): Promise<boolean> {
+    if (!data || busy) return false;
     const spec = entryForm(data, kind, siteId, workerId, bill);
     const entityId = commandKey();
     let transformedData: Record<string, any>;
@@ -1406,7 +1406,7 @@ function MainApp() {
       transformedData = spec.transform(values);
     } catch (err: any) {
       showToast(err?.message || 'Please enter a valid amount (max 2 decimals)', 'e');
-      return;
+      return false;
     }
     const requestKey = commandKey();
     const body = {
@@ -1480,10 +1480,12 @@ function MainApp() {
         }
       }
       showToast(lang === 'hi' ? 'सफलतापूर्वक सुरक्षित हो गया' : 'Saved successfully', 's');
+      return true;
     } catch (e: any) {
       const errMsg = e?.message || 'Failed to save entry';
       setError(errMsg);
       showToast(errMsg, 'e');
+      return false;
     } finally {
       setBusy(false);
       setGlobalLoading(false);

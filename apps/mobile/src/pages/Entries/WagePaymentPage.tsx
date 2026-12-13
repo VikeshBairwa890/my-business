@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -9,25 +9,34 @@ import {
   TextInput,
   ActivityIndicator,
   Platform,
+  KeyboardAvoidingView,
+  Keyboard,
+  Modal,
+  useWindowDimensions,
 } from 'react-native';
-import { Picker } from '@react-native-picker/picker';
 import { Colors } from '../../theme/colors';
 import { AppIcon } from '../../components/icons/AppIcon';
 import { Card } from '../../components/common/Card';
 import { TopNavBar } from '../../components/common/TopNavBar';
 import { CalendarPickerModal } from '../../components/common/CalendarPickerModal';
-import { Snapshot, Row } from '../../types';
-import { money, workerSummary, sortEntriesNewestFirst, extractPaymentNarration, sanitizeAmountInput } from '../../finance';
+import { Snapshot } from '../../types';
+import {
+  money,
+  workerSummary,
+  sanitizeAmountInput,
+  sortEntriesNewestFirst,
+  extractPaymentNarration,
+  getPaymentModeVisual,
+} from '../../finance';
 import { today } from '../../forms';
-import { useLanguage } from '../../i18n';
 import { showToast } from '../../context/ToastContext';
 
 export interface WagePaymentPageProps {
   data: Snapshot;
   busy: boolean;
-  error: string;
+  error?: string;
   onBack: () => void;
-  onSave: (values: Record<string, string>) => void;
+  onSave: (values: Record<string, string>) => Promise<boolean> | void;
   onRefresh?: () => void;
   refreshing?: boolean;
   onOpenProfile?: () => void;
@@ -35,17 +44,25 @@ export interface WagePaymentPageProps {
   workerId?: string;
 }
 
+type DropdownKind = 'SITE' | 'WORKER' | 'MODE';
+
+interface AnchorRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 const PAYMENT_MODES = [
-  { key: 'CASH', label: 'Cash', icon: 'cash' },
-  { key: 'UPI', label: 'UPI', icon: 'card' },
-  { key: 'BANK', label: 'Bank', icon: 'business' },
-  { key: 'CHEQUE', label: 'Cheque', icon: 'receipt' },
+  { key: 'CASH', label: 'Cash', icon: 'cash-outline' },
+  { key: 'UPI', label: 'UPI', icon: 'qr-code-outline' },
+  { key: 'BANK', label: 'Bank', icon: 'business-outline' },
+  { key: 'CHEQUE', label: 'Cheque', icon: 'receipt-outline' },
 ];
 
 export function WagePaymentPage({
   data,
   busy,
-  error,
   onBack,
   onSave,
   onRefresh,
@@ -54,22 +71,113 @@ export function WagePaymentPage({
   siteId: initialSiteId,
   workerId: initialWorkerId,
 }: WagePaymentPageProps) {
-  const { lang } = useLanguage();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const isWide = windowWidth >= 640;
+
+  const sortedWorkers = useMemo(() => {
+    return [...(data.workers || [])].sort((a, b) => {
+      const aActive = a.active !== false ? 0 : 1;
+      const bActive = b.active !== false ? 0 : 1;
+      if (aActive !== bActive) return aActive - bActive;
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    });
+  }, [data.workers]);
 
   // Form State
   const [formSiteId, setFormSiteId] = useState<string>(
     initialSiteId || (data.sites[0]?.id ? String(data.sites[0].id) : '')
   );
-  const [formWorkerId, setFormWorkerId] = useState<string>(
-    initialWorkerId || (data.workers[0]?.id ? String(data.workers[0].id) : '')
-  );
+  const [formWorkerId, setFormWorkerId] = useState<string>(() => {
+    if (initialWorkerId) return initialWorkerId;
+    const firstActive = data.workers?.find((w) => w.active !== false) || data.workers?.[0];
+    return firstActive?.id ? String(firstActive.id) : '';
+  });
   const [formDate, setFormDate] = useState(today());
   const [formAmount, setFormAmount] = useState('');
   const [formMode, setFormMode] = useState('CASH');
-  const [formRef, setFormRef] = useState('');
   const [formNotes, setFormNotes] = useState('');
+
+  // Floating Dropdown & Calendar State
+  const [openDropdown, setOpenDropdown] = useState<DropdownKind | null>(null);
+  const [dropdownAnchor, setDropdownAnchor] = useState<AnchorRect | null>(null);
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
-  const [localError, setLocalError] = useState('');
+
+  const siteTriggerRef = useRef<View>(null);
+  const workerTriggerRef = useRef<View>(null);
+  const modeTriggerRef = useRef<View>(null);
+
+  // Keyboard awareness for Native & Mobile Web
+  const scrollRef = useRef<ScrollView>(null);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      (e) => {
+        const h = e.endCoordinates?.height;
+        setKeyboardHeight(h && h > 0 ? h : 280);
+      }
+    );
+    const hideSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => setKeyboardHeight(0)
+    );
+
+    let removeVpListener: (() => void) | undefined;
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.visualViewport) {
+      const onResize = () => {
+        const winH = window.innerHeight;
+        const vpH = window.visualViewport?.height || winH;
+        const diff = winH - vpH;
+        setKeyboardHeight(diff > 120 ? diff : 0);
+      };
+      window.visualViewport.addEventListener('resize', onResize);
+      removeVpListener = () => window.visualViewport?.removeEventListener('resize', onResize);
+    }
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+      removeVpListener?.();
+    };
+  }, []);
+
+  const scrollInputIntoView = (yOffset: number) => {
+    setTimeout(() => scrollRef.current?.scrollTo({ y: yOffset, animated: true }), 90);
+    setTimeout(() => scrollRef.current?.scrollTo({ y: yOffset, animated: true }), 260);
+  };
+
+  const openMenu = (kind: DropdownKind, ref: React.RefObject<View | null>) => {
+    Keyboard.dismiss();
+    if (openDropdown === kind) {
+      setOpenDropdown(null);
+      return;
+    }
+    const node = ref.current;
+    if (node && typeof node.measureInWindow === 'function') {
+      node.measureInWindow((x, y, width, height) => {
+        if (width > 0) {
+          setDropdownAnchor({ x, y, width, height });
+        } else {
+          setDropdownAnchor({
+            x: 16,
+            y: Math.round(windowHeight * 0.28),
+            width: Math.min(windowWidth - 32, 600),
+            height: 44,
+          });
+        }
+        setOpenDropdown(kind);
+      });
+    } else {
+      setDropdownAnchor({
+        x: 16,
+        y: Math.round(windowHeight * 0.28),
+        width: Math.min(windowWidth - 32, 600),
+        height: 44,
+      });
+      setOpenDropdown(kind);
+    }
+  };
 
   const selectedSite = useMemo(
     () => data.sites.find((s) => s.id === formSiteId),
@@ -81,54 +189,85 @@ export function WagePaymentPage({
     [data.workers, formWorkerId]
   );
 
-  // Worker Financial summary for badge
-  const workerFinance = useMemo(() => {
-    if (!selectedWorker) return null;
-    return workerSummary(selectedWorker, data.attendance, data.entries);
-  }, [data, selectedWorker]);
+  const selectedModeObj = useMemo(
+    () => PAYMENT_MODES.find((m) => m.key === formMode) || PAYMENT_MODES[0],
+    [formMode]
+  );
 
-  const handleSavePayment = () => {
-    setLocalError('');
+  const recentWagePayments = useMemo(() => {
+    const valid = (data.entries || []).filter(
+      (e) => e.kind === 'WAGE_PAYMENT' && !e.voided_at && !e.voidedAt
+    );
+    return sortEntriesNewestFirst(valid).slice(0, 10);
+  }, [data.entries]);
+
+  const handleSavePayment = async () => {
+    if (busy) return;
     if (!formSiteId) {
-      showToast(lang === 'hi' ? 'कृपया कार्य स्थल (Site) चुनें' : 'Please select a work site', 'e');
+      showToast('Please select a work site', 'e');
       return;
     }
     if (!formWorkerId) {
-      showToast(lang === 'hi' ? 'कृपया मजदूर (Worker) चुनें' : 'Please select a worker', 'e');
+      showToast('Please select a worker', 'e');
       return;
     }
-    if (!formAmount || Number(formAmount) <= 0) {
-      showToast(
-        lang === 'hi' ? 'कृपया सही भुगतान राशि भरें' : 'Please enter a valid payment amount',
-        'e'
-      );
+    const cleanAmount = formAmount.trim();
+    if (!cleanAmount || Number(cleanAmount) <= 0) {
+      showToast('Please enter a valid payment amount', 'e');
       return;
     }
 
+    Keyboard.dismiss();
     const cleanDescription = formNotes.trim() || 'Labour Wage Payment';
 
-    onSave({
+    const ok = await onSave({
       site_id: formSiteId,
       worker_id: formWorkerId,
       date: formDate,
       party: selectedWorker?.name || 'Worker Wage',
-      amount: formAmount,
+      amount: cleanAmount,
       mode: formMode,
-      reference: formRef.trim(),
+      reference: '',
       description: cleanDescription,
     });
 
-    // Reset Form
-    setFormAmount('');
-    setFormRef('');
-    setFormNotes('');
+    if (ok !== false) {
+      setFormAmount('');
+      setFormNotes('');
+    }
   };
 
+  const menuPositionStyle = useMemo(() => {
+    if (!dropdownAnchor) return {};
+    const maxMenuH = 220;
+    const spaceBelow = windowHeight - (dropdownAnchor.y + dropdownAnchor.height);
+    const openUpward = spaceBelow < maxMenuH + 16 && dropdownAnchor.y > spaceBelow;
+    const left = Math.max(8, Math.min(dropdownAnchor.x, windowWidth - dropdownAnchor.width - 8));
+    if (openUpward) {
+      return {
+        position: 'absolute' as const,
+        bottom: Math.max(12, windowHeight - dropdownAnchor.y + 4),
+        left,
+        width: dropdownAnchor.width,
+        maxHeight: Math.min(maxMenuH, Math.max(120, dropdownAnchor.y - 16)),
+      };
+    }
+    return {
+      position: 'absolute' as const,
+      top: dropdownAnchor.y + dropdownAnchor.height + 4,
+      left,
+      width: dropdownAnchor.width,
+      maxHeight: Math.min(maxMenuH, Math.max(120, spaceBelow - 16)),
+    };
+  }, [dropdownAnchor, windowHeight, windowWidth]);
+
   return (
-    <View style={styles.pageWrapper}>
-      {/* 1. TOP NAVIGATION BAR */}
+    <KeyboardAvoidingView
+      style={styles.pageWrapper}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
       <TopNavBar
-        title={lang === 'hi' ? 'लेबर भुगतान (मजदूरी दी)' : 'Labour Wage Payment'}
+        title="Labour Wage Payment"
         icon="cash"
         userInitials={data.user?.name}
         organizationName={data.organization?.name}
@@ -139,8 +278,14 @@ export function WagePaymentPage({
       />
 
       <ScrollView
+        ref={scrollRef}
         style={styles.root}
-        contentContainerStyle={styles.scroll}
+        contentContainerStyle={[
+          styles.scroll,
+          keyboardHeight > 0 && { paddingBottom: keyboardHeight + 90 },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
         refreshControl={
           onRefresh ? (
             <RefreshControl
@@ -152,193 +297,152 @@ export function WagePaymentPage({
         }
       >
         <View style={styles.container}>
-          {/* 2. DIRECT INLINE WAGE PAYMENT FORM CARD */}
           <Card style={styles.inlineFormCard}>
             <View style={styles.formCardHeader}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <View style={styles.formHeaderLeft}>
                 <View style={styles.formHeaderIcon}>
                   <AppIcon name="cash" size={20} color="#16A34A" />
                 </View>
-                <View>
-                  <Text style={styles.formTitle}>
-                    {lang === 'hi' ? 'मजदूरी भुगतान प्रविष्टि' : 'Labour Wage Payment Entry'}
-                  </Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.formTitle}>Record Wage Payment</Text>
                   <Text style={styles.formSubtitle}>
-                    {lang === 'hi'
-                      ? 'मजदूर को दिया गया भुगतान या एडवांस सीधे यहाँ दर्ज करें'
-                      : 'Record wage payment or advance directly'}
+                    Pay daily wages or advance to a worker
                   </Text>
                 </View>
               </View>
             </View>
 
-            {localError || error ? (
-              <View style={styles.formErrorBox}>
-                <AppIcon name="alert-circle" size={16} color="#DC2626" />
-                <Text style={styles.formErrorText}>{localError || error}</Text>
-              </View>
-            ) : null}
-
-            {/* Form Body */}
             <View style={styles.formBody}>
-              {/* Site Selector */}
+              {/* Work Site Dropdown */}
               <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>
-                  {lang === 'hi' ? 'कार्य स्थल (Work Site) *' : 'Work Site *'}
-                </Text>
-                <View style={styles.siteBoxContainer}>
-                  <AppIcon name="business" size={16} color="#0284C7" />
-                  <Text style={styles.siteBoxText} numberOfLines={1}>
-                    {selectedSite
-                      ? `🏢 ${selectedSite.name}`
-                      : (lang === 'hi' ? 'साइट चुनें' : 'Select Work Site')}
-                  </Text>
-                  <AppIcon name="chevron-down" size={14} color="#64748B" />
-                  <Picker
-                    mode="dropdown"
-                    selectedValue={formSiteId}
-                    onValueChange={(val) => setFormSiteId(String(val))}
-                    style={styles.pickerOverlay}
-                    dropdownIconColor="transparent"
+                <Text style={styles.inputLabel}>Work Site *</Text>
+                <View ref={siteTriggerRef} collapsable={false}>
+                  <Pressable
+                    onPress={() => openMenu('SITE', siteTriggerRef)}
+                    style={[
+                      styles.dropdownTrigger,
+                      openDropdown === 'SITE' && styles.dropdownTriggerActive,
+                    ]}
                   >
-                    {data.sites.map((s) => (
-                      <Picker.Item
-                        key={s.id}
-                        label={`🏢 ${s.name}`}
-                        value={s.id}
-                      />
-                    ))}
-                  </Picker>
+                    <View style={styles.dropdownLeft}>
+                      <AppIcon name="business-outline" size={17} color="#0284C7" />
+                      <Text
+                        style={[
+                          styles.dropdownText,
+                          !selectedSite && styles.dropdownPlaceholder,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {selectedSite ? selectedSite.name : 'Select work site'}
+                      </Text>
+                    </View>
+                    <AppIcon
+                      name={openDropdown === 'SITE' ? 'chevron-up' : 'chevron-down'}
+                      size={16}
+                      color="#64748B"
+                    />
+                  </Pressable>
                 </View>
               </View>
 
-              {/* Worker & Date Row (50% / 50%) */}
-              <View style={styles.twoColRow}>
-                <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
-                  <Text style={styles.inputLabel}>
-                    {lang === 'hi' ? 'मजदूर (Worker) *' : 'Worker / Labour *'}
-                  </Text>
-                  <View style={styles.siteBoxContainer}>
-                    <AppIcon name="person" size={16} color="#16A34A" />
-                    <Text style={styles.siteBoxText} numberOfLines={1}>
-                      {selectedWorker
-                        ? `${selectedWorker.name} (${selectedWorker.skill || 'Labour'})`
-                        : (lang === 'hi' ? 'मजदूर चुनें' : 'Select Worker')}
-                    </Text>
-                    <AppIcon name="chevron-down" size={14} color="#64748B" />
-                    <Picker
-                      mode="dropdown"
-                      selectedValue={formWorkerId}
-                      onValueChange={(val) => setFormWorkerId(String(val))}
-                      style={styles.pickerOverlay}
-                      dropdownIconColor="transparent"
-                    >
-                      {data.workers.map((w) => (
-                        <Picker.Item
-                          key={w.id}
-                          label={`${w.name} (${w.skill || 'Labour'})`}
-                          value={w.id}
-                        />
-                      ))}
-                    </Picker>
-                  </View>
+              {/* Worker Dropdown */}
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Worker / Labour *</Text>
+                <View ref={workerTriggerRef} collapsable={false}>
+                  <Pressable
+                    onPress={() => openMenu('WORKER', workerTriggerRef)}
+                    style={[
+                      styles.dropdownTrigger,
+                      openDropdown === 'WORKER' && styles.dropdownTriggerActive,
+                    ]}
+                  >
+                    <View style={styles.dropdownLeft}>
+                      <AppIcon name="person-outline" size={17} color="#16A34A" />
+                      <Text
+                        style={[
+                          styles.dropdownText,
+                          !selectedWorker && styles.dropdownPlaceholder,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {selectedWorker
+                          ? `${selectedWorker.name} (${selectedWorker.skill || 'Labour'})`
+                          : 'Select worker'}
+                      </Text>
+                    </View>
+                    <AppIcon
+                      name={openDropdown === 'WORKER' ? 'chevron-up' : 'chevron-down'}
+                      size={16}
+                      color="#64748B"
+                    />
+                  </Pressable>
                 </View>
+              </View>
 
-                <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
-                  <Text style={styles.inputLabel}>
-                    {lang === 'hi' ? 'भुगतान दिनांक *' : 'Payment Date *'}
-                  </Text>
+              {/* Paid Amount & Payment Date Row */}
+              <View style={[styles.responsiveRow, isWide && styles.twoColRow]}>
+                <View style={[styles.inputGroup, isWide && styles.halfCol]}>
+                  <Text style={styles.inputLabel}>Payment Date *</Text>
                   <Pressable
                     onPress={() => setIsCalendarOpen(true)}
                     style={styles.datePickerBtn}
                   >
                     <Text style={styles.datePickerBtnText}>{formDate}</Text>
-                    <AppIcon name="calendar" size={16} color="#2563EB" />
+                    <AppIcon name="calendar-outline" size={17} color="#2563EB" />
                   </Pressable>
                 </View>
-              </View>
-
-              {/* Amount & Payment Mode Row (50% / 50%) */}
-              <View style={styles.twoColRow}>
-                {/* 1. Paid Amount Card */}
-                <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
-                  <Text style={styles.inputLabel}>
-                    {lang === 'hi' ? 'भुगतान राशि (₹) *' : 'Paid Amount (₹) *'}
-                  </Text>
+                <View style={[styles.inputGroup, isWide && styles.halfCol]}>
+                  <Text style={styles.inputLabel}>Paid Amount (₹) *</Text>
                   <View style={styles.amountBoxContainer}>
                     <Text style={styles.amountCurrencyPrefix}>₹</Text>
                     <TextInput
                       value={formAmount}
                       onChangeText={(val) => setFormAmount(sanitizeAmountInput(val))}
-                      placeholder="1500"
-                      keyboardType="numeric"
+                      onFocus={() => scrollInputIntoView(160)}
+                      placeholder="0"
+                      keyboardType="decimal-pad"
                       placeholderTextColor="#94A3B8"
                       style={styles.amountInput}
                     />
                   </View>
                 </View>
+              </View>
 
-                {/* 2. Payment Mode Dropdown Card */}
-                <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
-                  <Text style={styles.inputLabel}>
-                    {lang === 'hi' ? 'भुगतान मोड *' : 'Payment Mode *'}
-                  </Text>
-                  <View style={styles.siteBoxContainer}>
+              {/* Payment Mode Dropdown */}
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Payment Mode *</Text>
+                <View ref={modeTriggerRef} collapsable={false}>
+                  <Pressable
+                    onPress={() => openMenu('MODE', modeTriggerRef)}
+                    style={[
+                      styles.dropdownTrigger,
+                      openDropdown === 'MODE' && styles.dropdownTriggerActive,
+                    ]}
+                  >
+                    <View style={styles.dropdownLeft}>
+                      <AppIcon name={selectedModeObj.icon} size={17} color="#16A34A" />
+                      <Text style={styles.dropdownText} numberOfLines={1}>
+                        {selectedModeObj.label}
+                      </Text>
+                    </View>
                     <AppIcon
-                      name={
-                        formMode === 'CASH'
-                          ? 'cash'
-                          : formMode === 'UPI'
-                            ? 'card'
-                            : formMode === 'BANK'
-                              ? 'business'
-                              : 'receipt'
-                      }
+                      name={openDropdown === 'MODE' ? 'chevron-up' : 'chevron-down'}
                       size={16}
-                      color="#16A34A"
+                      color="#64748B"
                     />
-                    <Text style={styles.siteBoxText} numberOfLines={1}>
-                      {PAYMENT_MODES.find((m) => m.key === formMode)?.label || formMode}
-                    </Text>
-                    <AppIcon name="chevron-down" size={14} color="#64748B" />
-                    <Picker
-                      mode="dropdown"
-                      selectedValue={formMode}
-                      onValueChange={(val) => setFormMode(String(val))}
-                      style={styles.pickerOverlay}
-                      dropdownIconColor="transparent"
-                    >
-                      {PAYMENT_MODES.map((m) => (
-                        <Picker.Item key={m.key} label={m.label} value={m.key} />
-                      ))}
-                    </Picker>
-                  </View>
+                  </Pressable>
                 </View>
               </View>
 
-              {/* Reference & Notes Row (50% / 50%) */}
-              <View style={styles.twoColRow}>
-                <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
-                  <Text style={styles.inputLabel}>
-                    {lang === 'hi' ? 'संदर्भ / UTR / रसीद #' : 'Reference / UTR / Receipt #'}
-                  </Text>
-                  <TextInput
-                    value={formRef}
-                    onChangeText={setFormRef}
-                    placeholder="e.g. UPI-984321 / Cash voucher"
-                    placeholderTextColor="#94A3B8"
-                    style={styles.textInput}
-                  />
-                </View>
-
-                <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
-                  <Text style={styles.inputLabel}>
-                    {lang === 'hi' ? 'टिप्पणी / विवरण' : 'Notes / Remarks'}
-                  </Text>
+              {/* Notes / Remarks */}
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Notes / Remarks</Text>
+                <View style={styles.textInputBox}>
                   <TextInput
                     value={formNotes}
                     onChangeText={setFormNotes}
-                    placeholder={lang === 'hi' ? 'जैसे: शनिवार साप्ताहिक मजदूरी' : 'e.g. Weekly settlement'}
+                    onFocus={() => scrollInputIntoView(300)}
+                    placeholder="e.g. Weekly settlement or advance"
                     placeholderTextColor="#94A3B8"
                     style={styles.textInput}
                   />
@@ -350,15 +454,12 @@ export function WagePaymentPage({
                 <Pressable
                   onPress={() => {
                     setFormAmount('');
-                    setFormRef('');
                     setFormNotes('');
-                    setLocalError('');
                   }}
+                  disabled={busy}
                   style={styles.formCancelBtn}
                 >
-                  <Text style={styles.formCancelBtnText}>
-                    {lang === 'hi' ? 'साफ़ करें' : 'Clear'}
-                  </Text>
+                  <Text style={styles.formCancelBtnText}>Clear</Text>
                 </Pressable>
 
                 <Pressable
@@ -370,24 +471,290 @@ export function WagePaymentPage({
                     <ActivityIndicator size="small" color="#FFFFFF" />
                   ) : (
                     <>
-                      <AppIcon name="checkmark" size={16} color="#FFFFFF" />
-                      <Text style={styles.formSaveBtnText}>
-                        {lang === 'hi' ? 'मजदूरी सेव करें' : 'Save Payment'}
-                      </Text>
+                      <AppIcon name="checkmark" size={17} color="#FFFFFF" />
+                      <Text style={styles.formSaveBtnText}>Save Payment</Text>
                     </>
                   )}
                 </Pressable>
               </View>
             </View>
           </Card>
+
+          {/* Recent Wage Payments (Top 10) */}
+          <Card style={styles.recentCard}>
+            <View style={styles.recentHeaderRow}>
+              <View style={styles.recentHeaderLeft}>
+                <View style={styles.recentHeaderIcon}>
+                  <AppIcon name="time-outline" size={17} color="#16A34A" />
+                </View>
+                <View>
+                  <Text style={styles.recentTitle}>Recent Wage Payments</Text>
+                  <Text style={styles.recentSubtitle}>Latest 10 wage entries</Text>
+                </View>
+              </View>
+              <View style={styles.recentCountBadge}>
+                <Text style={styles.recentCountText}>Top {recentWagePayments.length}</Text>
+              </View>
+            </View>
+
+            {recentWagePayments.length === 0 ? (
+              <View style={styles.emptyStateBox}>
+                <AppIcon name="cash-outline" size={26} color="#94A3B8" />
+                <Text style={styles.emptyStateTitle}>No wage payments yet</Text>
+                <Text style={styles.emptyStateSubtitle}>
+                  Your latest wage payments will appear here
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.recentList}>
+                {recentWagePayments.map((entry) => {
+                  const wId = entry.worker_id || entry.workerId;
+                  const sId = entry.site_id || entry.siteId;
+                  const wName =
+                    data.workers.find((w) => w.id === wId)?.name ||
+                    entry.party ||
+                    'Worker';
+                  const sName =
+                    data.sites.find((s) => s.id === sId)?.name || 'Site';
+                  const narration = extractPaymentNarration(
+                    entry.description,
+                    'Labour Wage Payment'
+                  );
+                  const modeVisual = getPaymentModeVisual(entry.mode);
+                  const dateLabel = String(entry.date || '').slice(0, 10);
+
+                  return (
+                    <View key={entry.id} style={styles.recentItemRow}>
+                      <View style={styles.recentItemLeft}>
+                        <View style={styles.recentItemIcon}>
+                          <AppIcon name="person-outline" size={15} color="#16A34A" />
+                        </View>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text style={styles.recentItemName} numberOfLines={1}>
+                            {wName}
+                          </Text>
+                          <Text style={styles.recentItemSub} numberOfLines={1}>
+                            {sName} · {narration}
+                          </Text>
+                          <Text style={styles.recentItemDate}>{dateLabel}</Text>
+                        </View>
+                      </View>
+
+                      <View style={styles.recentItemRight}>
+                        <Text style={styles.recentItemAmount}>{money(entry.amount)}</Text>
+                        <View
+                          style={[
+                            styles.modeBadge,
+                            { backgroundColor: modeVisual.bg, borderColor: modeVisual.border },
+                          ]}
+                        >
+                          <Text style={[styles.modeBadgeText, { color: modeVisual.color }]}>
+                            {modeVisual.label}
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+          </Card>
         </View>
       </ScrollView>
 
-      {/* Date Picker Modal */}
+      {/* Floating Dropdown Overlay Modal (never pushes UI down) */}
+      <Modal
+        transparent
+        visible={openDropdown !== null}
+        animationType="none"
+        onRequestClose={() => setOpenDropdown(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setOpenDropdown(null)}
+          />
+          <View style={[styles.floatingDropdownCard, menuPositionStyle]}>
+            {openDropdown === 'SITE' && (
+              data.sites.length === 0 ? (
+                <Text style={styles.dropdownEmptyText}>
+                  No sites available. Create a site first.
+                </Text>
+              ) : (
+                <ScrollView
+                  style={styles.dropdownScroll}
+                  nestedScrollEnabled
+                  keyboardShouldPersistTaps="handled"
+                >
+                  {data.sites.map((s) => {
+                    const selected = s.id === formSiteId;
+                    return (
+                      <Pressable
+                        key={s.id}
+                        onPress={() => {
+                          setFormSiteId(String(s.id));
+                          setOpenDropdown(null);
+                        }}
+                        style={[
+                          styles.dropdownItem,
+                          selected && styles.dropdownItemSelected,
+                        ]}
+                      >
+                        <View style={styles.dropdownItemLeft}>
+                          <AppIcon
+                            name="business-outline"
+                            size={15}
+                            color={selected ? '#1D4ED8' : '#64748B'}
+                          />
+                          <View style={{ flex: 1 }}>
+                            <Text
+                              style={[
+                                styles.dropdownItemText,
+                                selected && styles.dropdownItemTextSelected,
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {s.name}
+                            </Text>
+                            {s.address ? (
+                              <Text style={styles.dropdownItemSub} numberOfLines={1}>
+                                {s.address}
+                              </Text>
+                            ) : null}
+                          </View>
+                        </View>
+                        {selected && <AppIcon name="checkmark" size={16} color="#1D4ED8" />}
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              )
+            )}
+
+            {openDropdown === 'WORKER' && (
+              sortedWorkers.length === 0 ? (
+                <Text style={styles.dropdownEmptyText}>
+                  No workers available. Add a worker first.
+                </Text>
+              ) : (
+                <ScrollView
+                  style={styles.dropdownScroll}
+                  nestedScrollEnabled
+                  keyboardShouldPersistTaps="handled"
+                >
+                  {sortedWorkers.map((w) => {
+                    const selected = w.id === formWorkerId;
+                    const wf = workerSummary(w, data.attendance, data.entries);
+                    const wBal = Number(wf.balance || 0);
+                    return (
+                      <Pressable
+                        key={w.id}
+                        onPress={() => {
+                          setFormWorkerId(String(w.id));
+                          setOpenDropdown(null);
+                        }}
+                        style={[
+                          styles.dropdownItem,
+                          selected && styles.dropdownItemSelected,
+                        ]}
+                      >
+                        <View style={styles.dropdownItemLeft}>
+                          <AppIcon
+                            name="person-outline"
+                            size={15}
+                            color={selected ? '#15803D' : '#64748B'}
+                          />
+                          <View style={{ flex: 1 }}>
+                            <Text
+                              style={[
+                                styles.dropdownItemText,
+                                selected && styles.dropdownItemTextSelected,
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {w.name}
+                            </Text>
+                            <Text style={styles.dropdownItemSub} numberOfLines={1}>
+                              {w.skill || 'Labour'}
+                              {w.active === false ? ' · Inactive' : ''}
+                            </Text>
+                          </View>
+                        </View>
+                        <View style={styles.dropdownItemRight}>
+                          <Text
+                            style={[
+                              styles.workerBalanceMini,
+                              wBal > 0
+                                ? styles.balanceDue
+                                : wBal < 0
+                                  ? styles.balanceAdv
+                                  : styles.balanceSettled,
+                            ]}
+                          >
+                            {wBal > 0
+                              ? `Due ${money(wBal)}`
+                              : wBal < 0
+                                ? `Adv ${money(Math.abs(wBal))}`
+                                : 'Settled'}
+                          </Text>
+                          {selected && <AppIcon name="checkmark" size={16} color="#15803D" />}
+                        </View>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              )
+            )}
+
+            {openDropdown === 'MODE' && (
+              <ScrollView
+                style={styles.dropdownScroll}
+                nestedScrollEnabled
+                keyboardShouldPersistTaps="handled"
+              >
+                {PAYMENT_MODES.map((m) => {
+                  const selected = m.key === formMode;
+                  return (
+                    <Pressable
+                      key={m.key}
+                      onPress={() => {
+                        setFormMode(m.key);
+                        setOpenDropdown(null);
+                      }}
+                      style={[
+                        styles.dropdownItem,
+                        selected && styles.dropdownItemSelected,
+                      ]}
+                    >
+                      <View style={styles.dropdownItemLeft}>
+                        <AppIcon
+                          name={m.icon}
+                          size={16}
+                          color={selected ? '#15803D' : '#64748B'}
+                        />
+                        <Text
+                          style={[
+                            styles.dropdownItemText,
+                            selected && styles.dropdownItemTextSelected,
+                          ]}
+                        >
+                          {m.label}
+                        </Text>
+                      </View>
+                      {selected && <AppIcon name="checkmark" size={16} color="#15803D" />}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
+
       {isCalendarOpen && (
         <CalendarPickerModal
           visible={isCalendarOpen}
-          title={lang === 'hi' ? 'भुगतान दिनांक चुनें' : 'Select Payment Date'}
+          title="Select Payment Date"
           selectedDate={formDate}
           onSelect={(d) => {
             if (d) setFormDate(d);
@@ -396,58 +763,22 @@ export function WagePaymentPage({
           onClose={() => setIsCalendarOpen(false)}
         />
       )}
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   pageWrapper: { flex: 1, backgroundColor: '#F8FAFC' },
   root: { flex: 1 },
-  scroll: { paddingBottom: 50 },
-  container: { padding: 16, gap: 14, maxWidth: 960, width: '100%', alignSelf: 'center' },
-
-  siteBoxContainer: {
-    height: 42,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-    borderRadius: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    position: 'relative',
-    width: '100%',
-    overflow: 'hidden',
-  },
-  siteBoxText: {
-    flex: 1,
-    flexShrink: 1,
-    minWidth: 0,
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#0F172A',
-    marginHorizontal: 6,
-  },
-  pickerOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    opacity: 0,
-    width: '100%',
-    height: '100%',
-    maxWidth: '100%',
-    zIndex: 10,
-    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
-  },
+  scroll: { paddingBottom: 40 },
+  container: { padding: 14, gap: 14, maxWidth: 820, width: '100%', alignSelf: 'center' },
 
   inlineFormCard: {
     padding: 16,
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
-    borderWidth: 1.5,
-    borderColor: '#BBF7D0',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     gap: 14,
   },
   formCardHeader: {
@@ -455,79 +786,196 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  formHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
   formHeaderIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 8,
+    width: 38,
+    height: 38,
+    borderRadius: 10,
     backgroundColor: '#DCFCE7',
     alignItems: 'center',
     justifyContent: 'center',
   },
   formTitle: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '800',
     color: '#0F172A',
   },
   formSubtitle: {
-    fontSize: 11,
-    color: '#64748B',
-  },
-  formErrorBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#FEF2F2',
-    padding: 8,
-    borderRadius: 8,
-  },
-  formErrorText: {
     fontSize: 12,
-    color: '#DC2626',
-    fontWeight: '600',
+    color: '#64748B',
+    marginTop: 1,
   },
   formBody: {
     gap: 12,
   },
   inputGroup: {
-    gap: 4,
+    gap: 6,
   },
   inputLabel: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
     color: '#334155',
   },
-  workerBalanceMini: {
-    fontSize: 10,
+
+  // Select Trigger & Floating Dropdown Modal
+  dropdownTrigger: {
+    height: 44,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    gap: 8,
+    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
+  },
+  dropdownTriggerActive: {
+    borderColor: '#2563EB',
+    backgroundColor: '#FFFFFF',
+  },
+  dropdownLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    minWidth: 0,
+  },
+  dropdownText: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#0F172A',
+  },
+  dropdownPlaceholder: {
+    color: '#94A3B8',
+    fontWeight: '500',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.14)',
+  },
+  floatingDropdownCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    overflow: 'hidden',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.16,
+    shadowRadius: 16,
+    elevation: 10,
+  },
+  dropdownScroll: {
+    maxHeight: 216,
+  },
+  dropdownEmptyText: {
+    padding: 14,
+    fontSize: 13,
+    color: '#64748B',
+    textAlign: 'center',
+  },
+  dropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    gap: 8,
+    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
+  },
+  dropdownItemSelected: {
+    backgroundColor: '#EFF6FF',
+  },
+  dropdownItemLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    minWidth: 0,
+  },
+  dropdownItemRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  dropdownItemText: {
+    fontSize: 13,
     fontWeight: '700',
-    paddingHorizontal: 4,
-    borderRadius: 4,
+    color: '#0F172A',
+  },
+  dropdownItemTextSelected: {
+    color: '#1D4ED8',
+  },
+  dropdownItemSub: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 1,
+  },
+
+  workerBalanceMini: {
+    fontSize: 11,
+    fontWeight: '700',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
   },
   balanceDue: {
     color: '#DC2626',
     backgroundColor: '#FEE2E2',
   },
   balanceAdv: {
-    color: '#16A34A',
+    color: '#15803D',
     backgroundColor: '#DCFCE7',
   },
-  textInput: {
-    height: 42,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    fontSize: 13,
-    color: '#0F172A',
+  balanceSettled: {
+    color: '#475569',
+    backgroundColor: '#F1F5F9',
+  },
+
+  responsiveRow: {
+    gap: 12,
     width: '100%',
   },
   twoColRow: {
     flexDirection: 'row',
     gap: 10,
+  },
+  halfCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+
+  textInputBox: {
+    height: 44,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
     width: '100%',
   },
+  textInput: {
+    flex: 1,
+    height: 40,
+    fontSize: 14,
+    color: '#0F172A',
+    padding: 0,
+    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : {}),
+  },
   datePickerBtn: {
-    height: 42,
+    height: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -535,23 +983,24 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: '#CBD5E1',
     borderRadius: 10,
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     width: '100%',
+    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
   },
   datePickerBtnText: {
-    fontSize: 13,
+    fontSize: 14,
     color: '#0F172A',
     fontWeight: '600',
   },
   amountBoxContainer: {
-    height: 42,
+    height: 44,
     backgroundColor: '#F8FAFC',
     borderWidth: 1.5,
     borderColor: '#CBD5E1',
     borderRadius: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     gap: 6,
     width: '100%',
   },
@@ -562,18 +1011,19 @@ const styles = StyleSheet.create({
   },
   amountInput: {
     flex: 1,
-    height: 40,
+    height: 42,
     fontSize: 18,
     fontWeight: '800',
     color: '#16A34A',
     padding: 0,
+    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : {}),
   },
+
   formActionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-    marginTop: 8,
+    gap: 10,
+    marginTop: 4,
     width: '100%',
   },
   formCancelBtn: {
@@ -612,8 +1062,8 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
 
-  // Recent List Card
-  recentBillsCard: {
+  // Recent Wage Payments (Top 10)
+  recentCard: {
     padding: 16,
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
@@ -625,13 +1075,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingBottom: 8,
+    paddingBottom: 10,
     borderBottomWidth: 1,
     borderBottomColor: '#F1F5F9',
+    gap: 8,
+  },
+  recentHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
   },
   recentHeaderIcon: {
-    width: 32,
-    height: 32,
+    width: 34,
+    height: 34,
     borderRadius: 8,
     backgroundColor: '#DCFCE7',
     alignItems: 'center',
@@ -646,19 +1103,19 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#64748B',
   },
-  badgePill: {
-    backgroundColor: '#DCFCE7',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
+  recentCountBadge: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
   },
-  badgePillText: {
+  recentCountText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#16A34A',
+    color: '#475569',
   },
   emptyStateBox: {
-    paddingVertical: 28,
+    paddingVertical: 24,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
@@ -672,29 +1129,29 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#94A3B8',
   },
-  billsList: {
-    gap: 10,
+  recentList: {
+    gap: 8,
   },
-  billItemRow: {
+  recentItemRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: 10,
     paddingHorizontal: 12,
     backgroundColor: '#F8FAFC',
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: '#E2E8F0',
     gap: 10,
   },
-  billItemLeft: {
+  recentItemLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     flex: 1,
     minWidth: 0,
   },
-  billItemIcon: {
+  recentItemIcon: {
     width: 32,
     height: 32,
     borderRadius: 8,
@@ -702,43 +1159,39 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  billItemDesc: {
+  recentItemName: {
     fontSize: 13,
     fontWeight: '700',
     color: '#0F172A',
   },
-  billItemMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  billItemParty: {
+  recentItemSub: {
     fontSize: 11,
     color: '#64748B',
     fontWeight: '500',
+    marginTop: 1,
   },
-  billItemDate: {
+  recentItemDate: {
     fontSize: 11,
     color: '#94A3B8',
+    marginTop: 2,
   },
-  billItemRight: {
+  recentItemRight: {
     alignItems: 'flex-end',
     gap: 4,
   },
-  billItemAmount: {
+  recentItemAmount: {
     fontSize: 14,
     fontWeight: '800',
     color: '#0F172A',
   },
-  billModeBadgePaid: {
-    backgroundColor: '#DCFCE7',
-    paddingHorizontal: 6,
+  modeBadge: {
+    paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: 4,
+    borderRadius: 6,
+    borderWidth: 1,
   },
-  billModeTextPaid: {
+  modeBadgeText: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#15803D',
   },
 });
