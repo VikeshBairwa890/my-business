@@ -12,9 +12,14 @@ import {
 import { Colors } from '../../theme/colors';
 import { AppIcon } from '../../components/icons/AppIcon';
 import { TopNavBar } from '../../components/common/TopNavBar';
-import { Snapshot } from '../../types';
+import { Snapshot, Row } from '../../types';
+import { EditEntryValues } from '../../components/common/EditEntryModal';
 import { ReceivePaymentPage } from '../Entries/ReceivePaymentPage';
-import { PaymentOutPage } from '../Entries/PaymentOutPage';
+import { WagePaymentPage } from '../Entries/WagePaymentPage';
+import { MaterialBillPage } from '../Entries/MaterialBillPage';
+import { ExpenseBillPage } from '../Entries/ExpenseBillPage';
+
+export type PaymentSubpage = 'MENU' | 'RECEIVED' | 'WAGE' | 'MATERIAL' | 'EXPENSE';
 
 export interface PaymentsPageProps {
   data: Snapshot;
@@ -25,9 +30,11 @@ export interface PaymentsPageProps {
     siteId?: string,
     workerId?: string
   ) => Promise<boolean> | void;
+  onUpdateEntry?: (entry: Row, values: EditEntryValues) => Promise<void>;
   onOpenProfile?: () => void;
   onBack?: () => void;
-  defaultView?: 'MENU' | 'RECEIVED' | 'PAYMENT';
+  defaultView?: PaymentSubpage;
+  onViewChange?: (view: PaymentSubpage) => void;
   refreshing: boolean;
   onRefresh: () => void;
   busy: boolean;
@@ -38,22 +45,33 @@ export interface PaymentsPageProps {
 export function PaymentsPage({
   data,
   onSaveEntry,
+  onUpdateEntry,
   onOpenProfile,
   onBack,
   defaultView = 'MENU',
+  onViewChange,
   refreshing,
   onRefresh,
   busy,
   error,
   initialSiteId,
 }: PaymentsPageProps) {
-  const [subpage, setSubpage] = useState<'MENU' | 'RECEIVED' | 'PAYMENT'>(defaultView);
+  const [subpage, setSubpage] = useState<PaymentSubpage>(defaultView);
+
+  useEffect(() => {
+    setSubpage(defaultView);
+  }, [defaultView]);
+
+  const navigateSubpage = (target: PaymentSubpage, urlPath: string) => {
+    setSubpage(target);
+    onViewChange?.(target);
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.history.pushState({ paymentsSubpage: target }, '', urlPath);
+    }
+  };
 
   const handleBackToMenu = () => {
-    setSubpage('MENU');
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      window.history.pushState(null, '', '/payments');
-    }
+    navigateSubpage('MENU', '/payments');
   };
 
   // Intercept hardware / mobile back press so user returns to Payments Menu instead of Home
@@ -64,6 +82,7 @@ export function PaymentsPage({
       if (typeof window !== 'undefined') {
         const onPopState = () => {
           setSubpage('MENU');
+          onViewChange?.('MENU');
         };
         window.addEventListener('popstate', onPopState);
         return () => window.removeEventListener('popstate', onPopState);
@@ -73,12 +92,13 @@ export function PaymentsPage({
 
     const backSub = BackHandler.addEventListener('hardwareBackPress', () => {
       setSubpage('MENU');
+      onViewChange?.('MENU');
       return true;
     });
     return () => backSub.remove();
-  }, [subpage]);
+  }, [subpage, onViewChange]);
 
-  // If user selected Received Payment (पैसा आया)
+  // 1. Received Payment Page (/payments/receive)
   if (subpage === 'RECEIVED') {
     return (
       <ReceivePaymentPage
@@ -95,15 +115,22 @@ export function PaymentsPage({
     );
   }
 
-  // If user selected Payment Out (पैसा दिया)
-  if (subpage === 'PAYMENT') {
+  // 2. Labour Wage Page (/payments/wage)
+  if (subpage === 'WAGE') {
     return (
-      <PaymentOutPage
+      <WagePaymentPage
         data={data}
         busy={busy}
         error={error}
         onBack={handleBackToMenu}
-        onSave={(kind, vals, wId) => onSaveEntry(kind, vals, vals.site_id, wId)}
+        onSave={(vals) =>
+          onSaveEntry(
+            vals.entry_kind || 'WAGE_PAYMENT',
+            vals,
+            vals.site_id,
+            vals.worker_id
+          )
+        }
         onRefresh={onRefresh}
         refreshing={refreshing}
         onOpenProfile={onOpenProfile}
@@ -112,9 +139,41 @@ export function PaymentsPage({
     );
   }
 
-  // =========================================================================
-  // PAYMENTS SELECTION SCREEN (Exact same clean design as Attendance page)
-  // =========================================================================
+  // 3. Material Bill Page (/payments/material)
+  if (subpage === 'MATERIAL') {
+    return (
+      <MaterialBillPage
+        data={data}
+        busy={busy}
+        error={error}
+        onBack={handleBackToMenu}
+        onSave={(vals) => onSaveEntry('MATERIAL', vals, vals.site_id)}
+        onUpdateEntry={onUpdateEntry}
+        onRefresh={onRefresh}
+        refreshing={refreshing}
+        onOpenProfile={onOpenProfile}
+        siteId={initialSiteId}
+      />
+    );
+  }
+
+  // 4. Site Expense Page (/payments/expense)
+  if (subpage === 'EXPENSE') {
+    return (
+      <ExpenseBillPage
+        data={data}
+        busy={busy}
+        error={error}
+        onBack={handleBackToMenu}
+        onSave={(vals) => onSaveEntry('EXPENSE', vals, vals.site_id)}
+        onRefresh={onRefresh}
+        refreshing={refreshing}
+        onOpenProfile={onOpenProfile}
+        siteId={initialSiteId}
+      />
+    );
+  }
+
   const menuOptions = [
     {
       id: 'received',
@@ -123,35 +182,42 @@ export function PaymentsPage({
       icon: 'arrow-down-circle',
       iconColor: '#16A34A',
       iconBg: '#DCFCE7',
-      onPress: () => {
-        setSubpage('RECEIVED');
-        if (Platform.OS === 'web' && typeof window !== 'undefined') {
-          window.history.pushState({ subpage: 'RECEIVED' }, '', '/payments/receive');
-        }
-      },
+      onPress: () => navigateSubpage('RECEIVED', '/payments/receive'),
     },
     {
-      id: 'payment',
-      title: 'Payment Out',
-      subtitle: 'Pay supplier bills or worker wages',
-      icon: 'arrow-up-circle',
-      iconColor: '#2563EB',
-      iconBg: '#EFF6FF',
-      onPress: () => {
-        setSubpage('PAYMENT');
-        if (Platform.OS === 'web' && typeof window !== 'undefined') {
-          window.history.pushState({ subpage: 'PAYMENT' }, '', '/payments/out');
-        }
-      },
+      id: 'wage',
+      title: 'Labour Wage',
+      subtitle: 'Pay worker wages or kiraya / expense',
+      icon: 'cash-outline',
+      iconColor: '#047857',
+      iconBg: '#D1FAE5',
+      onPress: () => navigateSubpage('WAGE', '/payments/wage'),
+    },
+    {
+      id: 'material',
+      title: 'Material Bill',
+      subtitle: 'Record material purchase & supplier bills',
+      icon: 'cube-outline',
+      iconColor: '#A16207',
+      iconBg: '#FEF9C3',
+      onPress: () => navigateSubpage('MATERIAL', '/payments/material'),
+    },
+    {
+      id: 'expense',
+      title: 'Site Expense',
+      subtitle: 'Record fuel, tea, rent & site expenses',
+      icon: 'receipt-outline',
+      iconColor: '#BE123C',
+      iconBg: '#FFE4E6',
+      onPress: () => navigateSubpage('EXPENSE', '/payments/expense'),
     },
   ];
 
   return (
     <View style={styles.pageWrapper}>
-      {/* Top Header matching Attendance exactly */}
       <TopNavBar
         title="Payment"
-        subtitle="Payment & client receipts"
+        subtitle="Receipts, wages, material & expenses"
         userInitials={data.user?.name}
         organizationName={data.organization?.name}
         onOpenProfile={onOpenProfile}
@@ -223,12 +289,12 @@ const styles = StyleSheet.create({
   },
   menuCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    paddingVertical: 10,
+    paddingVertical: 12,
     paddingHorizontal: 14,
-    minHeight: 48,
+    minHeight: 54,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -254,14 +320,14 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   iconWrap: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
   cardTitleText: {
-    fontSize: 14,
+    fontSize: 14.5,
     fontWeight: '700',
     color: '#0F172A',
     letterSpacing: -0.2,

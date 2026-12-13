@@ -43,7 +43,7 @@ import {
   syncCloudProfileAndBanksToDevice,
   clearProfileAndBanksCache,
 } from './src/storage/profileStorage';
-import { PaymentsPage } from './src/pages/Payments';
+import { PaymentsPage, PaymentSubpage } from './src/pages/Payments';
 import { KhataPage } from './src/pages/Khata';
 import {
   MaterialBillPage,
@@ -132,7 +132,14 @@ function MainApp() {
       if (path === '/reports') {
         return { tab: 'reports', selectedSiteId: null, selectedWorkerId: null, isNewSite: false, activeEntryKind: null };
       }
-      if (path === '/payments' || path === '/payment') {
+      if (
+        path === '/payments' ||
+        path === '/payment' ||
+        path === '/payments/receive' ||
+        path === '/payments/wage' ||
+        path === '/payments/material' ||
+        path === '/payments/expense'
+      ) {
         return { tab: 'payments', selectedSiteId: null, selectedWorkerId: null, isNewSite: false, activeEntryKind: null };
       }
       if (path === '/profile') {
@@ -178,6 +185,16 @@ function MainApp() {
     }
     return 'MENU';
   });
+  const [paymentsSubpage, setPaymentsSubpage] = useState<PaymentSubpage>(() => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const p = window.location.pathname;
+      if (p === '/payments/receive') return 'RECEIVED';
+      if (p === '/payments/wage') return 'WAGE';
+      if (p === '/payments/material') return 'MATERIAL';
+      if (p === '/payments/expense') return 'EXPENSE';
+    }
+    return 'MENU';
+  });
   const [monthlyWorkerId, setMonthlyWorkerId] = useState<string>('');
   const [monthlyMonthYear, setMonthlyMonthYear] = useState<{ year: number; month: number }>(() => {
     const n = new Date();
@@ -187,6 +204,9 @@ function MainApp() {
   useEffect(() => {
     if (tab !== 'attendance') {
       setAttendanceSubpage('MENU');
+    }
+    if (tab !== 'payments') {
+      setPaymentsSubpage('MENU');
     }
     if (tab !== 'report') {
       setReportSection(null);
@@ -1142,12 +1162,30 @@ function MainApp() {
           setSelectedSiteId(null);
           setSelectedWorkerId(null);
           setActiveEntryKind(null);
-        } else if (path === '/payments' || path === '/payment') {
+        } else if (
+          path === '/payments' ||
+          path === '/payment' ||
+          path === '/payments/receive' ||
+          path === '/payments/wage' ||
+          path === '/payments/material' ||
+          path === '/payments/expense'
+        ) {
           setTab('payments');
           setIsNewSite(false);
           setSelectedSiteId(null);
           setSelectedWorkerId(null);
           setActiveEntryKind(null);
+          setPaymentsSubpage(
+            path === '/payments/receive'
+              ? 'RECEIVED'
+              : path === '/payments/wage'
+                ? 'WAGE'
+                : path === '/payments/material'
+                  ? 'MATERIAL'
+                  : path === '/payments/expense'
+                    ? 'EXPENSE'
+                    : 'MENU'
+          );
         } else if (path.startsWith('/team/') && path.length > 6) {
           setTab('team');
           setIsNewSite(false);
@@ -2003,11 +2041,14 @@ function MainApp() {
                   data={data}
                   busy={busy}
                   error={error}
+                  defaultView={paymentsSubpage}
+                  onViewChange={setPaymentsSubpage}
                   onBack={fromNotifications ? handleBackFromNotifications : () => navigate('home', '/', null, false, null, null)}
                   onOpenProfile={() => handleNavigate('profile')}
                   onSaveEntry={(kind, vals, sId, wId) =>
                     handleSaveEntry(kind, vals, sId, wId)
                   }
+                  onUpdateEntry={handleUpdateEntry}
                   refreshing={refreshing}
                   onRefresh={() => refresh()}
                 />

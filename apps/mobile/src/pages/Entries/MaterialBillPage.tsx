@@ -9,9 +9,11 @@ import {
   TextInput,
   ActivityIndicator,
   Platform,
-  Image,
+  KeyboardAvoidingView,
+  Keyboard,
+  Modal,
+  useWindowDimensions,
 } from 'react-native';
-import { Picker } from '@react-native-picker/picker';
 import { Colors } from '../../theme/colors';
 import { AppIcon } from '../../components/icons/AppIcon';
 import { Card } from '../../components/common/Card';
@@ -26,24 +28,39 @@ import {
   fetchDocFromServer,
 } from '../../storage/docStorage';
 import { Snapshot, Row } from '../../types';
-import { money, paise, sanitizeAmountInput } from '../../finance';
+import {
+  money,
+  paise,
+  sanitizeAmountInput,
+  sortEntriesNewestFirst,
+  extractPaymentNarration,
+  getPaymentModeVisual,
+} from '../../finance';
 import { today } from '../../forms';
-import { useLanguage } from '../../i18n';
 import { showToast } from '../../context/ToastContext';
 import { EditEntryValues } from '../../components/common/EditEntryModal';
 
 export interface MaterialBillPageProps {
   data: Snapshot;
   busy: boolean;
-  error: string;
+  error?: string;
   onBack: () => void;
-  onSave: (values: Record<string, string>) => void;
+  onSave: (values: Record<string, string>) => Promise<boolean> | void;
   onUpdateEntry?: (entry: Row, values: EditEntryValues) => Promise<void>;
   onRefresh?: () => void;
   refreshing?: boolean;
   onOpenProfile?: () => void;
   siteId?: string;
   bill?: Row;
+}
+
+type DropdownKind = 'SITE' | 'UNIT' | 'MODE';
+
+interface AnchorRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 const MATERIAL_UNITS = [
@@ -61,17 +78,16 @@ const MATERIAL_UNITS = [
 ];
 
 const BILL_MODE_OPTIONS = [
-  { key: 'RECORD', label: 'Due / Credit', icon: 'document-text' },
-  { key: 'CASH', label: 'Cash', icon: 'cash' },
-  { key: 'UPI', label: 'UPI', icon: 'card' },
-  { key: 'BANK', label: 'Bank', icon: 'business' },
-  { key: 'CHEQUE', label: 'Cheque', icon: 'receipt' },
+  { key: 'RECORD', label: 'Due / Credit', icon: 'document-text-outline' },
+  { key: 'CASH', label: 'Cash', icon: 'cash-outline' },
+  { key: 'UPI', label: 'UPI', icon: 'qr-code-outline' },
+  { key: 'BANK', label: 'Bank', icon: 'business-outline' },
+  { key: 'CHEQUE', label: 'Cheque', icon: 'receipt-outline' },
 ];
 
 export function MaterialBillPage({
   data,
   busy,
-  error,
   onBack,
   onSave,
   onUpdateEntry,
@@ -81,7 +97,7 @@ export function MaterialBillPage({
   siteId: initialSiteId,
   bill: initialBill,
 }: MaterialBillPageProps) {
-  const { lang } = useLanguage();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
   // Form State
   const [formSiteId, setFormSiteId] = useState<string>(
@@ -95,48 +111,186 @@ export function MaterialBillPage({
   const [formRate, setFormRate] = useState('');
   const [formAmount, setFormAmount] = useState('');
   const [formMode, setFormMode] = useState('RECORD');
-  const [formRef, setFormRef] = useState('');
   const [formNotes, setFormNotes] = useState('');
   const [formPhotoUrl, setFormPhotoUrl] = useState('');
   const [formPhotoName, setFormPhotoName] = useState('');
-  const [isCalendarOpen, setIsCalendarOpen] = useState(false);
-  const [localError, setLocalError] = useState('');
 
-  const scrollRef = useRef<ScrollView>(null);
+  // Dropdown & Modal State
+  const [openDropdown, setOpenDropdown] = useState<DropdownKind | null>(null);
+  const [dropdownAnchor, setDropdownAnchor] = useState<AnchorRect | null>(null);
+  const [isCalendarOpen, setIsCalendarOpen] = useState(false);
+  const [showPhotoPicker, setShowPhotoPicker] = useState(false);
+
+  const siteTriggerRef = useRef<View>(null);
+  const unitTriggerRef = useRef<View>(null);
+  const modeTriggerRef = useRef<View>(null);
 
   // Image Viewer & Editing Bill State
   const [viewingImage, setViewingImage] = useState<{ url: string; title: string } | null>(null);
   const [editingBill, setEditingBill] = useState<Row | null>(null);
   const [editingDocId, setEditingDocId] = useState<string>('');
 
+  // Keyboard awareness for Native & Mobile Web
+  const scrollRef = useRef<ScrollView>(null);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      (e) => {
+        const h = e.endCoordinates?.height;
+        setKeyboardHeight(h && h > 0 ? h : 280);
+      }
+    );
+    const hideSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => setKeyboardHeight(0)
+    );
+
+    let removeVpListener: (() => void) | undefined;
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.visualViewport) {
+      const onResize = () => {
+        const winH = window.innerHeight;
+        const vpH = window.visualViewport?.height || winH;
+        const diff = winH - vpH;
+        setKeyboardHeight(diff > 120 ? diff : 0);
+      };
+      window.visualViewport.addEventListener('resize', onResize);
+      removeVpListener = () => window.visualViewport?.removeEventListener('resize', onResize);
+    }
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+      removeVpListener?.();
+    };
+  }, []);
+
+  const scrollInputIntoView = (yOffset: number) => {
+    setTimeout(() => scrollRef.current?.scrollTo({ y: yOffset, animated: true }), 90);
+    setTimeout(() => scrollRef.current?.scrollTo({ y: yOffset, animated: true }), 260);
+  };
+
+  const openMenu = (kind: DropdownKind, ref: React.RefObject<View | null>) => {
+    Keyboard.dismiss();
+    if (openDropdown === kind) {
+      setOpenDropdown(null);
+      return;
+    }
+    const node = ref.current;
+    if (node && typeof node.measureInWindow === 'function') {
+      node.measureInWindow((x, y, width, height) => {
+        if (width > 0) {
+          setDropdownAnchor({ x, y, width, height });
+        } else {
+          setDropdownAnchor({
+            x: 16,
+            y: Math.round(windowHeight * 0.28),
+            width: Math.min(windowWidth - 32, 600),
+            height: 44,
+          });
+        }
+        setOpenDropdown(kind);
+      });
+    } else {
+      setDropdownAnchor({
+        x: 16,
+        y: Math.round(windowHeight * 0.28),
+        width: Math.min(windowWidth - 32, 600),
+        height: 44,
+      });
+      setOpenDropdown(kind);
+    }
+  };
+
+  const menuPositionStyle = useMemo(() => {
+    if (!dropdownAnchor) return {};
+    const maxMenuH = 220;
+    const minW = openDropdown === 'UNIT' ? 140 : openDropdown === 'MODE' ? 190 : dropdownAnchor.width;
+    const menuWidth = Math.min(windowWidth - 16, Math.max(dropdownAnchor.width, minW));
+    const spaceBelow = windowHeight - (dropdownAnchor.y + dropdownAnchor.height);
+    const openUpward = spaceBelow < maxMenuH + 16 && dropdownAnchor.y > spaceBelow;
+    const preferredLeft =
+      dropdownAnchor.x + menuWidth <= windowWidth - 8
+        ? dropdownAnchor.x
+        : dropdownAnchor.x + dropdownAnchor.width - menuWidth;
+    const left = Math.max(8, Math.min(preferredLeft, windowWidth - menuWidth - 8));
+    if (openUpward) {
+      return {
+        position: 'absolute' as const,
+        bottom: Math.max(12, windowHeight - dropdownAnchor.y + 4),
+        left,
+        width: menuWidth,
+        maxHeight: Math.min(maxMenuH, Math.max(120, dropdownAnchor.y - 16)),
+      };
+    }
+    return {
+      position: 'absolute' as const,
+      top: dropdownAnchor.y + dropdownAnchor.height + 4,
+      left,
+      width: menuWidth,
+      maxHeight: Math.min(maxMenuH, Math.max(120, spaceBelow - 16)),
+    };
+  }, [dropdownAnchor, openDropdown, windowHeight, windowWidth]);
+
   const selectedSite = useMemo(
     () => data.sites.find((s) => s.id === formSiteId),
     [data.sites, formSiteId]
   );
 
+  const selectedModeObj = useMemo(
+    () => BILL_MODE_OPTIONS.find((b) => b.key === formMode) || BILL_MODE_OPTIONS[0],
+    [formMode]
+  );
+
+  const recentMaterialBills = useMemo(() => {
+    const valid = (data.entries || []).filter(
+      (e) => e.kind === 'MATERIAL' && !e.voided_at && !e.voidedAt
+    );
+    return sortEntriesNewestFirst(valid).slice(0, 10);
+  }, [data.entries]);
+
+  const resetItemFields = () => {
+    setEditingBill(null);
+    setEditingDocId('');
+    setFormDescription('');
+    setFormQty('');
+    setFormRate('');
+    setFormAmount('');
+    setFormNotes('');
+    setFormPhotoUrl('');
+    setFormPhotoName('');
+    setShowPhotoPicker(false);
+  };
+
+  const resetForm = () => {
+    setFormParty('');
+    resetItemFields();
+  };
+
   const handleLoadBillIntoForm = async (bill: Row) => {
     const docMatch = bill.reference ? String(bill.reference).match(/\[doc:([^\]]+)\]/) : null;
     const docId = docMatch ? docMatch[1] : '';
-    const cleanRef = bill.reference
-      ? String(bill.reference).replace(/\[doc:[^\]]+\]/g, '').trim()
-      : '';
 
     setEditingBill(bill);
     setEditingDocId(docId);
-    setFormSiteId(String(bill.site_id || ''));
+    setFormSiteId(String(bill.site_id || bill.siteId || ''));
     setFormParty(String(bill.party || ''));
     setFormDate(String(bill.date || today()).slice(0, 10));
-    setFormDescription(String(bill.description || ''));
-    setFormQty(bill.quantity ? String(bill.quantity) : '');
+    const cleanBaseDesc = extractPaymentNarration(bill.description, 'Material Purchase')
+      .replace(/\s*•\s*Qty:.*$/i, '')
+      .trim();
+    setFormDescription(cleanBaseDesc || 'Material Purchase');
+    const qtyVal = bill.quantity ? String(bill.quantity) : '';
+    setFormQty(qtyVal);
     setFormUnit(bill.unit ? String(bill.unit) : 'Bags');
     setFormRate('');
     setFormAmount(String(Number(bill.amount || 0) / 100));
     setFormMode(String(bill.mode || 'RECORD'));
-    setFormRef(cleanRef);
     setFormNotes('');
     setFormPhotoUrl('');
     setFormPhotoName('');
-    setLocalError('');
+    setShowPhotoPicker(Boolean(docId));
 
     scrollRef.current?.scrollTo({ y: 0, animated: true });
 
@@ -174,28 +328,22 @@ export function MaterialBillPage({
   };
 
   const handleSaveBill = async () => {
-    setLocalError('');
+    if (busy) return;
     if (!formSiteId) {
-      showToast(lang === 'hi' ? 'कृपया कार्य स्थल (Site) चुनें' : 'Please select a work site', 'e');
+      showToast('Please select a work site', 'e');
       return;
     }
     if (!formDescription.trim()) {
-      showToast(
-        lang === 'hi'
-          ? 'कृपया मटेरियल का नाम / विवरण भरें'
-          : 'Please enter material item description',
-        'e'
-      );
+      showToast('Please enter material item description', 'e');
       return;
     }
-    if (!formAmount || Number(formAmount) <= 0) {
-      showToast(
-        lang === 'hi' ? 'कृपया सही बिल राशि भरें' : 'Please enter a valid bill amount',
-        'e'
-      );
+    const cleanAmount = formAmount.trim();
+    if (!cleanAmount || Number(cleanAmount) <= 0) {
+      showToast('Please enter a valid bill amount', 'e');
       return;
     }
 
+    Keyboard.dismiss();
     let finalDocId = '';
     if (formPhotoUrl) {
       if (editingBill && editingDocId && formPhotoUrl.startsWith('blob:')) {
@@ -214,15 +362,14 @@ export function MaterialBillPage({
             formPhotoName || 'bill.jpg',
             formPhotoUrl,
             'image/jpeg'
-          ).catch(() => { });
+          ).catch(() => {});
           finalDocId = genId;
-        } catch (e) {
+        } catch {
           if (editingBill && editingDocId) finalDocId = editingDocId;
         }
       }
     }
 
-    // Build clear reference / description
     const descParts = [formDescription.trim()];
     if (formQty && formUnit) {
       descParts.push(`Qty: ${formQty} ${formUnit}`);
@@ -232,13 +379,12 @@ export function MaterialBillPage({
       descParts.push(formNotes.trim());
     }
 
-    const docTag = finalDocId ? `[doc:${finalDocId}]` : '';
-    const combinedRef = [formRef.trim(), docTag].filter(Boolean).join(' ');
+    const combinedRef = finalDocId ? `[doc:${finalDocId}]` : '';
 
     if (editingBill && onUpdateEntry) {
       let amountPaise = 0;
       try {
-        amountPaise = paise(formAmount);
+        amountPaise = paise(cleanAmount);
       } catch (err: any) {
         showToast(err?.message || 'Enter a valid amount', 'e');
         return;
@@ -256,40 +402,34 @@ export function MaterialBillPage({
         onBack();
         return;
       }
+      resetItemFields();
     } else {
-      onSave({
+      const ok = await onSave({
         site_id: formSiteId,
         date: formDate,
         party: formParty.trim() || 'Material Supplier',
         description: descParts.join(' • '),
         quantity: formQty.trim() || '',
         unit: formUnit.trim() || 'job',
-        amount: formAmount,
+        amount: cleanAmount,
         mode: formMode,
         reference: combinedRef,
         due_date: '',
       });
-    }
 
-    // Reset Form fields
-    setEditingBill(null);
-    setEditingDocId('');
-    setFormParty('');
-    setFormDescription('');
-    setFormQty('');
-    setFormRate('');
-    setFormAmount('');
-    setFormRef('');
-    setFormNotes('');
-    setFormPhotoUrl('');
-    setFormPhotoName('');
+      if (ok !== false) {
+        resetItemFields();
+      }
+    }
   };
 
   return (
-    <View style={styles.pageWrapper}>
-      {/* 1. TOP NAVIGATION BAR */}
+    <KeyboardAvoidingView
+      style={styles.pageWrapper}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
       <TopNavBar
-        title={lang === 'hi' ? 'मटेरियल रजिस्टर (सामान खरीद)' : 'Material Bill Register'}
+        title="Material Bill"
         icon="cube"
         userInitials={data.user?.name}
         organizationName={data.organization?.name}
@@ -302,7 +442,12 @@ export function MaterialBillPage({
       <ScrollView
         ref={scrollRef}
         style={styles.root}
-        contentContainerStyle={styles.scroll}
+        contentContainerStyle={[
+          styles.scroll,
+          keyboardHeight > 0 && { paddingBottom: keyboardHeight + 90 },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
         refreshControl={
           onRefresh ? (
             <RefreshControl
@@ -314,304 +459,275 @@ export function MaterialBillPage({
         }
       >
         <View style={styles.container}>
-          {/* 2. DIRECT INLINE MATERIAL BILL FORM CARD (Matching ReceivePaymentPage) */}
+          {/* 1. MATERIAL BILL ENTRY FORM */}
           <Card style={styles.inlineFormCard}>
             <View style={styles.formCardHeader}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <View style={styles.formHeaderLeft}>
                 <View style={styles.formHeaderIcon}>
                   <AppIcon name="cube" size={20} color="#D97706" />
                 </View>
-                <View>
+                <View style={{ flex: 1 }}>
                   <Text style={styles.formTitle}>
-                    {editingBill
-                      ? (lang === 'hi' ? 'मटेरियल बिल देखें / अपडेट करें' : 'Edit / View Material Bill')
-                      : (lang === 'hi' ? 'मटेरियल बिल प्रविष्टि' : 'Material Bill Entry')}
+                    {editingBill ? 'Edit Material Bill' : 'Record Material Bill'}
                   </Text>
                   <Text style={styles.formSubtitle}>
-                    {lang === 'hi'
-                      ? 'सामान खरीद या सप्लायर बिल सीधे यहाँ दर्ज करें'
-                      : 'Record material purchase, vendor bill or receipt'}
+                    Log supplier material purchase & quantity
                   </Text>
                 </View>
               </View>
             </View>
 
-            {localError || error ? (
-              <View style={styles.formErrorBox}>
-                <AppIcon name="alert-circle" size={16} color="#DC2626" />
-                <Text style={styles.formErrorText}>{localError || error}</Text>
-              </View>
-            ) : null}
-
-            {/* Form Body */}
             <View style={styles.formBody}>
-              {/* Site Selector (No cut lines) */}
+              {/* Work Site Dropdown (Full Row) */}
               <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>
-                  {lang === 'hi' ? 'कार्य स्थल (Work Site) *' : 'Work Site *'}
-                </Text>
-                <View style={styles.siteBoxContainer}>
-                  <AppIcon name="business" size={16} color="#0284C7" />
-                  <Text style={styles.siteBoxText} numberOfLines={1}>
-                    {selectedSite
-                      ? selectedSite.name
-                      : (lang === 'hi' ? 'साइट चुनें' : 'Select Work Site')}
-                  </Text>
-                  <AppIcon name="chevron-down" size={14} color="#64748B" />
-                  <Picker
-                    mode="dropdown"
-                    selectedValue={formSiteId}
-                    onValueChange={(val) => setFormSiteId(String(val))}
-                    style={styles.pickerOverlay}
-                    dropdownIconColor="transparent"
-                  >
-                    {data.sites.map((s) => (
-                      <Picker.Item
-                        key={s.id}
-                        label={s.name}
-                        value={s.id}
-                      />
-                    ))}
-                  </Picker>
-                </View>
-              </View>
-
-              {/* Supplier & Date Row (50% / 50%) */}
-              <View style={styles.twoColRow}>
-                <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
-                  <Text style={styles.inputLabel}>
-                    {lang === 'hi' ? 'सप्लायर / दुकान का नाम' : 'Supplier / Vendor Name'}
-                  </Text>
-                  <TextInput
-                    value={formParty}
-                    onChangeText={setFormParty}
-                    placeholder={lang === 'hi' ? 'जैसे: शर्मा सीमेंट, गुप्ता हार्डवेयर' : 'e.g. Sharma Hardware'}
-                    placeholderTextColor="#94A3B8"
-                    style={styles.textInput}
-                  />
-                </View>
-
-                <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
-                  <Text style={styles.inputLabel}>
-                    {lang === 'hi' ? 'बिल दिनांक *' : 'Bill Date *'}
-                  </Text>
+                <Text style={styles.inputLabel}>Work Site *</Text>
+                <View ref={siteTriggerRef} collapsable={false}>
                   <Pressable
-                    onPress={() => setIsCalendarOpen(true)}
-                    style={styles.datePickerBtn}
+                    onPress={() => openMenu('SITE', siteTriggerRef)}
+                    style={[
+                      styles.dropdownTrigger,
+                      openDropdown === 'SITE' && styles.dropdownTriggerActive,
+                    ]}
                   >
-                    <Text style={styles.datePickerBtnText}>{formDate}</Text>
-                    <AppIcon name="calendar" size={16} color="#2563EB" />
+                    <View style={styles.dropdownLeft}>
+                      <AppIcon name="business-outline" size={17} color="#0284C7" />
+                      <Text
+                        style={[
+                          styles.dropdownText,
+                          !selectedSite && styles.dropdownPlaceholder,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {selectedSite ? selectedSite.name : 'Select work site'}
+                      </Text>
+                    </View>
+                    <AppIcon
+                      name={openDropdown === 'SITE' ? 'chevron-up' : 'chevron-down'}
+                      size={16}
+                      color="#64748B"
+                    />
                   </Pressable>
                 </View>
               </View>
 
-              {/* Material Item Description */}
+              {/* Supplier Name (Full Row) */}
               <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>
-                  {lang === 'hi' ? 'मटेरियल सामान का विवरण *' : 'Material Item Description *'}
-                </Text>
-                <TextInput
-                  value={formDescription}
-                  onChangeText={setFormDescription}
-                  placeholder={
-                    lang === 'hi'
-                      ? 'जैसे: 50 बैग अल्ट्राटेक सीमेंट, 10mm सरिया, एशियन पेंट पुट्टी'
-                      : 'e.g. 50 Bags Ultratech Cement, 10mm Steel TMT'
-                  }
-                  placeholderTextColor="#94A3B8"
-                  style={styles.textInput}
-                />
-              </View>
-
-              {/* Quantity, Unit & Rate Row */}
-              <View style={styles.threeColRow}>
-                {/* Qty */}
-                <View style={[styles.inputGroup, { flex: 1 }]}>
-                  <Text style={styles.inputLabel}>
-                    {lang === 'hi' ? 'मात्रा (Qty)' : 'Quantity'}
-                  </Text>
+                <Text style={styles.inputLabel}>Supplier / Vendor Name</Text>
+                <View style={styles.textInputBox}>
                   <TextInput
-                    value={formQty}
-                    onChangeText={(v) => {
-                      setFormQty(v);
-                      handleCalculateAmount(v, formRate);
-                    }}
-                    placeholder="50"
-                    keyboardType="numeric"
+                    value={formParty}
+                    onChangeText={setFormParty}
+                    onFocus={() => scrollInputIntoView(90)}
+                    placeholder="e.g. Sharma Hardware"
                     placeholderTextColor="#94A3B8"
                     style={styles.textInput}
                   />
                 </View>
+              </View>
 
-                {/* Unit */}
-                <View style={[styles.inputGroup, { flex: 1.1 }]}>
-                  <Text style={styles.inputLabel}>
-                    {lang === 'hi' ? 'इकाई (Unit)' : 'Unit'}
-                  </Text>
-                  <View style={styles.siteBoxContainer}>
-                    <Text style={styles.siteBoxText} numberOfLines={1}>
-                      {formUnit || 'Bags'}
+              {/* Date & Payment Mode (Single Row) */}
+              <View style={styles.twoColRow}>
+                <View style={[styles.inputGroup, styles.halfCol]}>
+                  <Text style={styles.inputLabel}>Bill Date *</Text>
+                  <Pressable
+                    onPress={() => setIsCalendarOpen(true)}
+                    style={styles.datePickerBtn}
+                  >
+                    <Text style={styles.datePickerBtnText} numberOfLines={1}>
+                      {formDate}
                     </Text>
-                    <AppIcon name="chevron-down" size={12} color="#64748B" />
-                    <Picker
-                      mode="dropdown"
-                      selectedValue={formUnit}
-                      onValueChange={(val) => setFormUnit(String(val))}
-                      style={styles.pickerOverlay}
-                      dropdownIconColor="transparent"
+                    <AppIcon name="calendar-outline" size={17} color="#2563EB" />
+                  </Pressable>
+                </View>
+
+                <View style={[styles.inputGroup, styles.halfCol]}>
+                  <Text style={styles.inputLabel}>Payment Mode *</Text>
+                  <View ref={modeTriggerRef} collapsable={false}>
+                    <Pressable
+                      onPress={() => openMenu('MODE', modeTriggerRef)}
+                      style={[
+                        styles.dropdownTrigger,
+                        openDropdown === 'MODE' && styles.dropdownTriggerActive,
+                      ]}
                     >
-                      {MATERIAL_UNITS.map((u) => (
-                        <Picker.Item key={u} label={u} value={u} />
-                      ))}
-                    </Picker>
+                      <View style={styles.dropdownLeft}>
+                        <AppIcon name={selectedModeObj.icon} size={16} color="#D97706" />
+                        <Text style={styles.dropdownText} numberOfLines={1}>
+                          {selectedModeObj.label}
+                        </Text>
+                      </View>
+                      <AppIcon
+                        name={openDropdown === 'MODE' ? 'chevron-up' : 'chevron-down'}
+                        size={15}
+                        color="#64748B"
+                      />
+                    </Pressable>
+                  </View>
+                </View>
+              </View>
+
+              {/* Rate & Qty (Single Row) */}
+              <View style={styles.twoColRow}>
+                <View style={[styles.inputGroup, styles.halfCol]}>
+                  <Text style={styles.inputLabel}>Rate (₹)</Text>
+                  <View style={styles.textInputBox}>
+                    <TextInput
+                      value={formRate}
+                      onChangeText={(v) => {
+                        const clean = sanitizeAmountInput(v);
+                        setFormRate(clean);
+                        handleCalculateAmount(formQty, clean);
+                      }}
+                      onFocus={() => scrollInputIntoView(200)}
+                      placeholder="380"
+                      keyboardType="decimal-pad"
+                      placeholderTextColor="#94A3B8"
+                      style={styles.textInput}
+                    />
                   </View>
                 </View>
 
-                {/* Rate */}
-                <View style={[styles.inputGroup, { flex: 1 }]}>
-                  <Text style={styles.inputLabel}>
-                    {lang === 'hi' ? 'दर (Rate ₹)' : 'Rate (₹)'}
-                  </Text>
-                  <TextInput
-                    value={formRate}
-                    onChangeText={(v) => {
-                      setFormRate(v);
-                      handleCalculateAmount(formQty, v);
-                    }}
-                    placeholder="380"
-                    keyboardType="numeric"
-                    placeholderTextColor="#94A3B8"
-                    style={styles.textInput}
-                  />
+                <View style={[styles.inputGroup, styles.halfCol]}>
+                  <Text style={styles.inputLabel}>Qty</Text>
+                  <View style={styles.textInputBox}>
+                    <TextInput
+                      value={formQty}
+                      onChangeText={(v) => {
+                        const clean = sanitizeAmountInput(v);
+                        setFormQty(clean);
+                        handleCalculateAmount(clean, formRate);
+                      }}
+                      onFocus={() => scrollInputIntoView(200)}
+                      placeholder="50"
+                      keyboardType="decimal-pad"
+                      placeholderTextColor="#94A3B8"
+                      style={styles.textInput}
+                    />
+                  </View>
                 </View>
               </View>
 
-              {/* Amount & Mode Row (2 Cards Side by Side) */}
+              {/* Unit & Amount (Single Row) */}
               <View style={styles.twoColRow}>
-                {/* 1. Total Bill Amount Card */}
-                <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
-                  <Text style={styles.inputLabel}>
-                    {lang === 'hi' ? 'कुल बिल राशि (₹) *' : 'Total Bill Amount (₹) *'}
-                  </Text>
+                <View style={[styles.inputGroup, styles.halfCol]}>
+                  <Text style={styles.inputLabel}>Unit</Text>
+                  <View ref={unitTriggerRef} collapsable={false}>
+                    <Pressable
+                      onPress={() => openMenu('UNIT', unitTriggerRef)}
+                      style={[
+                        styles.dropdownTrigger,
+                        openDropdown === 'UNIT' && styles.dropdownTriggerActive,
+                      ]}
+                    >
+                      <Text style={styles.dropdownText} numberOfLines={1}>
+                        {formUnit || 'Bags'}
+                      </Text>
+                      <AppIcon
+                        name={openDropdown === 'UNIT' ? 'chevron-up' : 'chevron-down'}
+                        size={14}
+                        color="#64748B"
+                      />
+                    </Pressable>
+                  </View>
+                </View>
+
+                <View style={[styles.inputGroup, styles.halfCol]}>
+                  <Text style={styles.inputLabel}>Bill Amount (₹) *</Text>
                   <View style={styles.amountBoxContainer}>
                     <Text style={styles.amountCurrencyPrefix}>₹</Text>
                     <TextInput
                       value={formAmount}
                       onChangeText={(val) => setFormAmount(sanitizeAmountInput(val))}
+                      onFocus={() => scrollInputIntoView(270)}
                       placeholder="19000"
-                      keyboardType="numeric"
+                      keyboardType="decimal-pad"
                       placeholderTextColor="#94A3B8"
                       style={styles.amountInput}
                     />
                   </View>
                 </View>
-
-                {/* 2. Bill Mode Dropdown Card */}
-                <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
-                  <Text style={styles.inputLabel}>
-                    {lang === 'hi' ? 'पेमेंट / बिल मोड *' : 'Payment / Bill Mode *'}
-                  </Text>
-                  <View style={styles.siteBoxContainer}>
-                    <AppIcon
-                      name={
-                        formMode === 'RECORD'
-                          ? 'document-text'
-                          : formMode === 'CASH'
-                            ? 'cash'
-                            : formMode === 'UPI'
-                              ? 'card'
-                              : formMode === 'BANK'
-                                ? 'business'
-                                : 'receipt'
-                      }
-                      size={16}
-                      color="#D97706"
-                    />
-                    <Text style={styles.siteBoxText} numberOfLines={1}>
-                      {BILL_MODE_OPTIONS.find((b) => b.key === formMode)?.label || formMode}
-                    </Text>
-                    <AppIcon name="chevron-down" size={14} color="#64748B" />
-                    <Picker
-                      mode="dropdown"
-                      selectedValue={formMode}
-                      onValueChange={(val) => setFormMode(String(val))}
-                      style={styles.pickerOverlay}
-                      dropdownIconColor="transparent"
-                    >
-                      {BILL_MODE_OPTIONS.map((m) => (
-                        <Picker.Item key={m.key} label={m.label} value={m.key} />
-                      ))}
-                    </Picker>
-                  </View>
-                </View>
               </View>
 
-              {/* Bill / Invoice # & Notes Row */}
-              <View style={styles.twoColRow}>
-                <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
-                  <Text style={styles.inputLabel}>
-                    {lang === 'hi' ? 'बिल / चालान संख्या' : 'Bill # / Challan #'}
-                  </Text>
+              {/* Material Item / Description (Single Full Row) */}
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Material Item / Description *</Text>
+                <View style={styles.textInputBox}>
                   <TextInput
-                    value={formRef}
-                    onChangeText={setFormRef}
-                    placeholder="e.g. INV-9042"
+                    value={formDescription}
+                    onChangeText={setFormDescription}
+                    onFocus={() => scrollInputIntoView(340)}
+                    placeholder="e.g. Ultratech Cement, 10mm Steel TMT"
                     placeholderTextColor="#94A3B8"
                     style={styles.textInput}
                   />
                 </View>
+              </View>
 
-                <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
-                  <Text style={styles.inputLabel}>
-                    {lang === 'hi' ? 'टिप्पणी / संदर्भ' : 'Notes / Remarks'}
-                  </Text>
+              {/* Notes / Remarks + Optional Bill Photo Pill */}
+              <View style={styles.inputGroup}>
+                <View style={styles.notesHeaderRow}>
+                  <Text style={styles.inputLabel}>Notes / Remarks</Text>
+                  <Pressable
+                    onPress={() => setShowPhotoPicker((v) => !v)}
+                    style={[
+                      styles.optionalTogglePill,
+                      (showPhotoPicker || Boolean(formPhotoUrl)) && styles.optionalTogglePillActive,
+                    ]}
+                  >
+                    <AppIcon
+                      name="camera-outline"
+                      size={13}
+                      color={showPhotoPicker || formPhotoUrl ? '#B45309' : '#64748B'}
+                    />
+                    <Text
+                      style={[
+                        styles.optionalToggleText,
+                        (showPhotoPicker || Boolean(formPhotoUrl)) && styles.optionalToggleTextActive,
+                      ]}
+                    >
+                      {formPhotoUrl ? 'Photo Attached' : showPhotoPicker ? 'Hide Photo' : '+ Bill Photo'}
+                    </Text>
+                  </Pressable>
+                </View>
+                <View style={styles.textInputBox}>
                   <TextInput
                     value={formNotes}
                     onChangeText={setFormNotes}
-                    placeholder={lang === 'hi' ? 'जैसे: पहली मंजिल स्लैब' : 'e.g. 1st Floor Slab'}
+                    onFocus={() => scrollInputIntoView(400)}
+                    placeholder="e.g. 1st Floor Slab or Challan #12"
                     placeholderTextColor="#94A3B8"
                     style={styles.textInput}
                   />
                 </View>
               </View>
 
-              {/* Bill Photo Attachment (Camera + Gallery) */}
-              <View style={styles.inputGroup}>
-                <BillAttachmentPicker
-                  photoUrl={formPhotoUrl}
-                  photoName={formPhotoName}
-                  onPhotoSelected={(url, name) => {
-                    setFormPhotoUrl(url);
-                    setFormPhotoName(name);
-                  }}
-                  onPhotoRemoved={() => {
-                    setFormPhotoUrl('');
-                    setFormPhotoName('');
-                  }}
-                />
-              </View>
+              {/* Optional Bill Photo Attachment */}
+              {showPhotoPicker || Boolean(formPhotoUrl) ? (
+                <View style={styles.inputGroup}>
+                  <BillAttachmentPicker
+                    photoUrl={formPhotoUrl}
+                    photoName={formPhotoName}
+                    onPhotoSelected={(url, name) => {
+                      setFormPhotoUrl(url);
+                      setFormPhotoName(name);
+                    }}
+                    onPhotoRemoved={() => {
+                      setFormPhotoUrl('');
+                      setFormPhotoName('');
+                    }}
+                  />
+                </View>
+              ) : null}
 
-              {/* Action Buttons (Clear & Save) */}
+              {/* Action Buttons (Equal Width) */}
               <View style={styles.formActionRow}>
                 <Pressable
-                  onPress={() => {
-                    setEditingBill(null);
-                    setEditingDocId('');
-                    setFormParty('');
-                    setFormDescription('');
-                    setFormQty('');
-                    setFormRate('');
-                    setFormAmount('');
-                    setFormRef('');
-                    setFormNotes('');
-                    setFormPhotoUrl('');
-                    setFormPhotoName('');
-                    setLocalError('');
-                  }}
+                  onPress={resetForm}
+                  disabled={busy}
                   style={styles.formCancelBtn}
                 >
                   <Text style={styles.formCancelBtnText}>
-                    {editingBill ? (lang === 'hi' ? 'नया बिल' : 'Cancel Edit') : (lang === 'hi' ? 'साफ़ करें' : 'Clear')}
+                    {editingBill ? 'Cancel Edit' : 'Clear'}
                   </Text>
                 </Pressable>
 
@@ -624,11 +740,9 @@ export function MaterialBillPage({
                     <ActivityIndicator size="small" color="#FFFFFF" />
                   ) : (
                     <>
-                      <AppIcon name="checkmark" size={16} color="#FFFFFF" />
+                      <AppIcon name="checkmark" size={17} color="#FFFFFF" />
                       <Text style={styles.formSaveBtnText}>
-                        {editingBill
-                          ? (lang === 'hi' ? 'बिल अपडेट करें' : 'Update Bill')
-                          : (lang === 'hi' ? 'बिल सेव करें' : 'Save Bill')}
+                        {editingBill ? 'Update Bill' : 'Save Bill'}
                       </Text>
                     </>
                   )}
@@ -636,14 +750,249 @@ export function MaterialBillPage({
               </View>
             </View>
           </Card>
+
+          {/* 2. RECENT MATERIAL BILLS (TOP 10) */}
+          <Card style={styles.recentCard}>
+            <View style={styles.recentHeaderRow}>
+              <View style={styles.recentHeaderLeft}>
+                <View style={styles.recentHeaderIcon}>
+                  <AppIcon name="time-outline" size={17} color="#D97706" />
+                </View>
+                <View>
+                  <Text style={styles.recentTitle}>Recent Material Bills</Text>
+                  <Text style={styles.recentSubtitle}>Latest 10 material entries</Text>
+                </View>
+              </View>
+              <View style={styles.recentCountBadge}>
+                <Text style={styles.recentCountText}>Top {recentMaterialBills.length}</Text>
+              </View>
+            </View>
+
+            {recentMaterialBills.length === 0 ? (
+              <View style={styles.emptyStateBox}>
+                <AppIcon name="cube-outline" size={26} color="#94A3B8" />
+                <Text style={styles.emptyStateTitle}>No material bills yet</Text>
+                <Text style={styles.emptyStateSubtitle}>
+                  Your latest material bills will appear here
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.recentList}>
+                {recentMaterialBills.map((entry) => {
+                  const sId = entry.site_id || entry.siteId;
+                  const sName = data.sites.find((s) => s.id === sId)?.name || 'Site';
+                  const supplier = entry.party || 'Material Supplier';
+                  const narration = extractPaymentNarration(
+                    entry.description,
+                    'Material Purchase'
+                  );
+                  const isDue = (entry.mode || 'RECORD') === 'RECORD';
+                  const modeVisual = getPaymentModeVisual(entry.mode);
+                  const dateLabel = String(entry.date || '').slice(0, 10);
+
+                  return (
+                    <Pressable
+                      key={entry.id}
+                      onPress={() => handleLoadBillIntoForm(entry)}
+                      style={styles.recentItemRow}
+                    >
+                      <View style={styles.recentItemLeft}>
+                        <View style={styles.recentItemIcon}>
+                          <AppIcon name="cube-outline" size={16} color="#D97706" />
+                        </View>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text style={styles.recentItemName} numberOfLines={1}>
+                            {narration}
+                          </Text>
+                          <Text style={styles.recentItemSub} numberOfLines={1}>
+                            {sName} · {supplier}
+                          </Text>
+                          <Text style={styles.recentItemDate}>{dateLabel}</Text>
+                        </View>
+                      </View>
+
+                      <View style={styles.recentItemRight}>
+                        <Text style={styles.recentItemAmount}>{money(entry.amount)}</Text>
+                        <View
+                          style={[
+                            styles.modeBadge,
+                            isDue
+                              ? { backgroundColor: '#FEF3C7', borderColor: '#FDE68A' }
+                              : { backgroundColor: modeVisual.bg, borderColor: modeVisual.border },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.modeBadgeText,
+                              { color: isDue ? '#B45309' : modeVisual.color },
+                            ]}
+                          >
+                            {isDue ? 'Due / Credit' : modeVisual.label}
+                          </Text>
+                        </View>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+          </Card>
         </View>
       </ScrollView>
 
-      {/* Bill Date Picker Modal */}
+      {/* Floating Dropdown Overlay Modal */}
+      <Modal
+        transparent
+        visible={openDropdown !== null}
+        animationType="none"
+        onRequestClose={() => setOpenDropdown(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setOpenDropdown(null)}
+          />
+          <View style={[styles.floatingDropdownCard, menuPositionStyle]}>
+            {openDropdown === 'SITE' && (
+              data.sites.length === 0 ? (
+                <Text style={styles.dropdownEmptyText}>
+                  No sites available. Create a site first.
+                </Text>
+              ) : (
+                <ScrollView
+                  style={styles.dropdownScroll}
+                  nestedScrollEnabled
+                  keyboardShouldPersistTaps="handled"
+                >
+                  {data.sites.map((s) => {
+                    const selected = s.id === formSiteId;
+                    return (
+                      <Pressable
+                        key={s.id}
+                        onPress={() => {
+                          setFormSiteId(String(s.id));
+                          setOpenDropdown(null);
+                        }}
+                        style={[
+                          styles.dropdownItem,
+                          selected && styles.dropdownItemSelected,
+                        ]}
+                      >
+                        <View style={styles.dropdownItemLeft}>
+                          <AppIcon
+                            name="business-outline"
+                            size={15}
+                            color={selected ? '#1D4ED8' : '#64748B'}
+                          />
+                          <View style={{ flex: 1 }}>
+                            <Text
+                              style={[
+                                styles.dropdownItemText,
+                                selected && styles.dropdownItemTextSelected,
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {s.name}
+                            </Text>
+                            {s.address ? (
+                              <Text style={styles.dropdownItemSub} numberOfLines={1}>
+                                {s.address}
+                              </Text>
+                            ) : null}
+                          </View>
+                        </View>
+                        {selected && <AppIcon name="checkmark" size={16} color="#1D4ED8" />}
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              )
+            )}
+
+            {openDropdown === 'UNIT' && (
+              <ScrollView
+                style={styles.dropdownScroll}
+                nestedScrollEnabled
+                keyboardShouldPersistTaps="handled"
+              >
+                {MATERIAL_UNITS.map((u) => {
+                  const selected = u === formUnit;
+                  return (
+                    <Pressable
+                      key={u}
+                      onPress={() => {
+                        setFormUnit(u);
+                        setOpenDropdown(null);
+                      }}
+                      style={[
+                        styles.dropdownItem,
+                        selected && styles.dropdownItemSelected,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.dropdownItemText,
+                          selected && styles.dropdownItemTextSelected,
+                        ]}
+                      >
+                        {u}
+                      </Text>
+                      {selected && <AppIcon name="checkmark" size={16} color="#1D4ED8" />}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            )}
+
+            {openDropdown === 'MODE' && (
+              <ScrollView
+                style={styles.dropdownScroll}
+                nestedScrollEnabled
+                keyboardShouldPersistTaps="handled"
+              >
+                {BILL_MODE_OPTIONS.map((m) => {
+                  const selected = m.key === formMode;
+                  return (
+                    <Pressable
+                      key={m.key}
+                      onPress={() => {
+                        setFormMode(m.key);
+                        setOpenDropdown(null);
+                      }}
+                      style={[
+                        styles.dropdownItem,
+                        selected && styles.dropdownItemSelected,
+                      ]}
+                    >
+                      <View style={styles.dropdownItemLeft}>
+                        <AppIcon
+                          name={m.icon}
+                          size={16}
+                          color={selected ? '#B45309' : '#64748B'}
+                        />
+                        <Text
+                          style={[
+                            styles.dropdownItemText,
+                            selected && styles.dropdownItemTextSelected,
+                          ]}
+                        >
+                          {m.label}
+                        </Text>
+                      </View>
+                      {selected && <AppIcon name="checkmark" size={16} color="#1D4ED8" />}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
+
       {isCalendarOpen && (
         <CalendarPickerModal
           visible={isCalendarOpen}
-          title={lang === 'hi' ? 'बिल दिनांक चुनें' : 'Select Bill Date'}
+          title="Select Bill Date"
           selectedDate={formDate}
           allowClear={false}
           onSelect={(d) => {
@@ -654,7 +1003,6 @@ export function MaterialBillPage({
         />
       )}
 
-      {/* Image Viewer Modal */}
       {viewingImage && (
         <BillImageViewerModal
           visible={!!viewingImage}
@@ -663,60 +1011,22 @@ export function MaterialBillPage({
           onClose={() => setViewingImage(null)}
         />
       )}
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   pageWrapper: { flex: 1, backgroundColor: '#F8FAFC' },
   root: { flex: 1 },
-  scroll: { paddingBottom: 50 },
-  container: { padding: 16, gap: 14, maxWidth: 960, width: '100%', alignSelf: 'center' },
+  scroll: { paddingBottom: 40 },
+  container: { padding: 14, gap: 14, maxWidth: 820, width: '100%', alignSelf: 'center' },
 
-  // Site Dropdown / Box with No Cut Lines
-  siteBoxContainer: {
-    height: 42,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-    borderRadius: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    position: 'relative',
-    width: '100%',
-    overflow: 'hidden',
-  },
-  siteBoxText: {
-    flex: 1,
-    flexShrink: 1,
-    minWidth: 0,
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#0F172A',
-    marginHorizontal: 6,
-  },
-  pickerOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    opacity: 0,
-    width: '100%',
-    height: '100%',
-    maxWidth: '100%',
-    zIndex: 10,
-    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
-  },
-
-  // Inline Form Card (Styled like ReceivePaymentPage)
   inlineFormCard: {
     padding: 16,
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
-    borderWidth: 1.5,
-    borderColor: '#FED7AA',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     gap: 14,
   },
   formCardHeader: {
@@ -724,70 +1034,162 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  formHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
   formHeaderIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 8,
+    width: 38,
+    height: 38,
+    borderRadius: 10,
     backgroundColor: '#FEF3C7',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  formTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  formSubtitle: {
-    fontSize: 11,
-    color: '#64748B',
-  },
-  formErrorBox: {
+  formTitle: { fontSize: 16, fontWeight: '800', color: '#0F172A' },
+  formSubtitle: { fontSize: 12, color: '#64748B', marginTop: 1 },
+  formBody: { gap: 12 },
+  inputGroup: { gap: 6 },
+  inputLabel: { fontSize: 12, fontWeight: '700', color: '#334155' },
+
+  twoColRow: { flexDirection: 'row', gap: 10, width: '100%' },
+  halfCol: { flex: 1, minWidth: 0 },
+  notesHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#FEF2F2',
-    padding: 8,
+    justifyContent: 'space-between',
+  },
+  optionalTogglePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
     borderRadius: 8,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
   },
-  formErrorText: {
+  optionalTogglePillActive: {
+    backgroundColor: '#FEF3C7',
+    borderColor: '#FDE68A',
+  },
+  optionalToggleText: {
     fontSize: 12,
-    color: '#DC2626',
-    fontWeight: '600',
-  },
-  formBody: {
-    gap: 12,
-  },
-  inputGroup: {
-    gap: 4,
-  },
-  inputLabel: {
-    fontSize: 11,
     fontWeight: '700',
-    color: '#334155',
+    color: '#475569',
   },
-  textInput: {
-    height: 42,
+  optionalToggleTextActive: {
+    color: '#B45309',
+  },
+
+  // Dropdown Trigger & Floating Modal
+  dropdownTrigger: {
+    height: 44,
     backgroundColor: '#F8FAFC',
     borderWidth: 1.5,
     borderColor: '#CBD5E1',
     borderRadius: 10,
-    paddingHorizontal: 10,
-    fontSize: 13,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 11,
+    gap: 6,
+    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
+  },
+  dropdownTriggerActive: {
+    borderColor: '#2563EB',
+    backgroundColor: '#FFFFFF',
+  },
+  dropdownLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    minWidth: 0,
+  },
+  dropdownText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '600',
     color: '#0F172A',
+  },
+  dropdownPlaceholder: {
+    color: '#94A3B8',
+    fontWeight: '500',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.14)',
+  },
+  floatingDropdownCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    overflow: 'hidden',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.16,
+    shadowRadius: 16,
+    elevation: 10,
+  },
+  dropdownScroll: { maxHeight: 216 },
+  dropdownEmptyText: {
+    padding: 14,
+    fontSize: 13,
+    color: '#64748B',
+    textAlign: 'center',
+  },
+  dropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    gap: 8,
+    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
+  },
+  dropdownItemSelected: { backgroundColor: '#EFF6FF' },
+  dropdownItemLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    minWidth: 0,
+  },
+  dropdownItemText: { fontSize: 13.5, fontWeight: '700', color: '#0F172A' },
+  dropdownItemTextSelected: { color: '#1D4ED8' },
+  dropdownItemSub: { fontSize: 11, color: '#64748B', marginTop: 1 },
+
+  // Inputs & Date
+  textInputBox: {
+    height: 44,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 11,
     width: '100%',
   },
-  twoColRow: {
-    flexDirection: 'row',
-    gap: 10,
-    width: '100%',
-  },
-  threeColRow: {
-    flexDirection: 'row',
-    gap: 10,
-    width: '100%',
+  textInput: {
+    flex: 1,
+    height: 40,
+    fontSize: 14,
+    color: '#0F172A',
+    padding: 0,
+    minWidth: 0,
+    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : {}),
   },
   datePickerBtn: {
-    height: 42,
+    height: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -795,45 +1197,41 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: '#CBD5E1',
     borderRadius: 10,
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     width: '100%',
+    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
   },
-  datePickerBtnText: {
-    fontSize: 13,
-    color: '#0F172A',
-    fontWeight: '600',
-  },
+  datePickerBtnText: { fontSize: 14, color: '#0F172A', fontWeight: '600' },
   amountBoxContainer: {
-    height: 42,
+    height: 44,
     backgroundColor: '#F8FAFC',
     borderWidth: 1.5,
     borderColor: '#CBD5E1',
     borderRadius: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     gap: 6,
     width: '100%',
   },
-  amountCurrencyPrefix: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#D97706',
-  },
+  amountCurrencyPrefix: { fontSize: 18, fontWeight: '800', color: '#D97706' },
   amountInput: {
     flex: 1,
-    height: 40,
+    height: 42,
     fontSize: 18,
     fontWeight: '800',
     color: '#D97706',
     padding: 0,
+    minWidth: 0,
+    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : {}),
   },
+
+  // Action Buttons
   formActionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-    marginTop: 8,
+    gap: 10,
+    marginTop: 4,
     width: '100%',
   },
   formCancelBtn: {
@@ -845,11 +1243,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
   },
-  formCancelBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#475569',
-  },
+  formCancelBtnText: { fontSize: 14, fontWeight: '700', color: '#475569' },
   formSaveBtn: {
     flex: 1,
     height: 46,
@@ -866,14 +1260,10 @@ const styles = StyleSheet.create({
     elevation: 3,
     ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
   },
-  formSaveBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
+  formSaveBtnText: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
 
-  // Recent Bills Card
-  recentBillsCard: {
+  // Recent Material Bills Card
+  recentCard: {
     padding: 16,
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
@@ -885,76 +1275,64 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingBottom: 8,
+    paddingBottom: 10,
     borderBottomWidth: 1,
     borderBottomColor: '#F1F5F9',
+    gap: 8,
+  },
+  recentHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
   },
   recentHeaderIcon: {
-    width: 32,
-    height: 32,
+    width: 34,
+    height: 34,
     borderRadius: 8,
     backgroundColor: '#FEF3C7',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  recentTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#0F172A',
+  recentTitle: { fontSize: 14, fontWeight: '800', color: '#0F172A' },
+  recentSubtitle: { fontSize: 11, color: '#64748B' },
+  recentCountBadge: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
   },
-  recentSubtitle: {
-    fontSize: 11,
-    color: '#64748B',
-  },
-  badgePill: {
-    backgroundColor: '#FEF3C7',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  badgePillText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#B45309',
-  },
+  recentCountText: { fontSize: 11, fontWeight: '700', color: '#475569' },
   emptyStateBox: {
-    paddingVertical: 28,
+    paddingVertical: 24,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
   },
-  emptyStateTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#475569',
-  },
-  emptyStateSubtitle: {
-    fontSize: 11,
-    color: '#94A3B8',
-  },
-  billsList: {
-    gap: 10,
-  },
-  billItemRow: {
+  emptyStateTitle: { fontSize: 13, fontWeight: '700', color: '#475569' },
+  emptyStateSubtitle: { fontSize: 11, color: '#94A3B8' },
+  recentList: { gap: 8 },
+  recentItemRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: 10,
     paddingHorizontal: 12,
     backgroundColor: '#F8FAFC',
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: '#E2E8F0',
     gap: 10,
+    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
   },
-  billItemLeft: {
+  recentItemLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     flex: 1,
     minWidth: 0,
   },
-  billItemIcon: {
+  recentItemIcon: {
     width: 32,
     height: 32,
     borderRadius: 8,
@@ -962,53 +1340,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  billItemDesc: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  billItemMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  billItemParty: {
-    fontSize: 11,
-    color: '#64748B',
-    fontWeight: '500',
-  },
-  billItemDate: {
-    fontSize: 11,
-    color: '#94A3B8',
-  },
-  billItemRight: {
-    alignItems: 'flex-end',
-    gap: 4,
-  },
-  billItemAmount: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  billModeBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  billModeBadgeDue: {
-    backgroundColor: '#FEF3C7',
-  },
-  billModeBadgePaid: {
-    backgroundColor: '#DCFCE7',
-  },
-  billModeBadgeText: {
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  billModeTextDue: {
-    color: '#B45309',
-  },
-  billModeTextPaid: {
-    color: '#15803D',
-  },
+  recentItemName: { fontSize: 13, fontWeight: '700', color: '#0F172A' },
+  recentItemSub: { fontSize: 11, color: '#64748B', fontWeight: '500', marginTop: 1 },
+  recentItemDate: { fontSize: 11, color: '#94A3B8', marginTop: 2 },
+  recentItemRight: { alignItems: 'flex-end', gap: 4, flexShrink: 0 },
+  recentItemAmount: { fontSize: 14, fontWeight: '800', color: '#0F172A' },
+  modeBadge: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6, borderWidth: 1 },
+  modeBadgeText: { fontSize: 10, fontWeight: '700' },
 });
