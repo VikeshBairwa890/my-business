@@ -30,6 +30,7 @@ import {
   shareSiteLocation,
   LocationSuggestion,
 } from '../../utils/locationSearch';
+import * as Location from 'expo-location';
 
 export interface SiteDocument {
   id: string;
@@ -436,8 +437,45 @@ export function SiteFormModal({
     setLocationSuggestions([]);
   };
 
-  const handleUseCurrentLocation = () => {
+  const applyCapturedCoords = async (lat: number, lng: number) => {
+    setGeoLat(String(lat));
+    setGeoLng(String(lng));
+    setShowLocationDropdown(false);
+    try {
+      const readableAddress = await reverseGeocode(lat, lng);
+      suppressAddressRef.current = readableAddress;
+      setSearchingLocation(false);
+      setAddress(readableAddress);
+    } catch {
+      // Keep captured coordinates even if reverse-geocoding fails
+    }
+    showToast('Current site location captured!', 's');
+  };
+
+  const handleUseCurrentLocation = async () => {
     if (locatingGps) return;
+
+    if (Platform.OS !== 'web') {
+      setLocatingGps(true);
+      setSearchingLocation(false);
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== 'granted') {
+          showToast('Location permission is required to capture GPS location.', 'e');
+          return;
+        }
+        const pos = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.High,
+        });
+        await applyCapturedCoords(pos.coords.latitude, pos.coords.longitude);
+      } catch (err: any) {
+        showToast(err?.message || 'Unable to fetch GPS location. Please enable GPS and allow permission.', 'e');
+      } finally {
+        setLocatingGps(false);
+      }
+      return;
+    }
+
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       showToast('Location GPS is not supported on this device/browser.', 'e');
       return;
@@ -447,17 +485,11 @@ export function SiteFormModal({
     setSearchingLocation(false);
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        setGeoLat(String(lat));
-        setGeoLng(String(lng));
-        setShowLocationDropdown(false);
-        const readableAddress = await reverseGeocode(lat, lng);
-        suppressAddressRef.current = readableAddress;
-        setSearchingLocation(false);
-        setAddress(readableAddress);
-        setLocatingGps(false);
-        showToast('Current site location captured!', 's');
+        try {
+          await applyCapturedCoords(pos.coords.latitude, pos.coords.longitude);
+        } finally {
+          setLocatingGps(false);
+        }
       },
       (err) => {
         setLocatingGps(false);

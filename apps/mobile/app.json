@@ -24,7 +24,13 @@
     "plugins": [
       "expo-secure-store",
       "expo-sharing",
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow ThekaBook to access your location to tag work site coordinates."
+        }
+      ]
     ],
     "extra": {
       "apiUrl": "https://my-business-hy2b.vercel.app",
