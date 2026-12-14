@@ -174,6 +174,35 @@ export function extractPaymentNarration(description?: string | null, fallback = 
   return cleaned || fallback;
 }
 
+/**
+ * Formats multi-item material bill descriptions into clean, readable lines.
+ */
+export function formatReadableNarration(description?: string | null, fallback = 'Material Purchase'): string {
+  const base = extractPaymentNarration(description, fallback);
+  const segments = base.split(/\s*•\s*/).filter(Boolean);
+  const firstSeg = segments[0] || base;
+  const multiParts = firstSeg.split(/\s*(?:\+|,)\s*(?=[^()]*\([^()]*₹[\d,.]+\))/);
+
+  if (multiParts.length <= 1) {
+    return base;
+  }
+
+  const lines = multiParts.map((part, idx) => {
+    const m = part.trim().match(/^(.+?)\s*\(([^)]+)\)$/);
+    if (!m) return `${idx + 1}. ${part.trim()}`;
+    const name = m[1].trim();
+    const meta = m[2].trim();
+    const amtMatch = meta.match(/₹([\d,.]+)\s*$/);
+    const qtyMatch = meta.match(/^([\d.]+\s+[^\s@·=]+)/);
+    const details = [qtyMatch?.[1], amtMatch ? `₹${amtMatch[1]}` : ''].filter(Boolean).join(' · ');
+    return details ? `${idx + 1}. ${name} (${details})` : `${idx + 1}. ${name}`;
+  });
+
+  const notes = segments.slice(1).join(' • ').trim();
+  if (notes) lines.push(`Note: ${notes}`);
+  return lines.join('\n');
+}
+
 const MODE_VISUALS: Record<string, { icon: string; bg: string; color: string; border: string; label: string }> = {
   UPI: { icon: 'qr-code', bg: '#F5F3FF', color: '#7C3AED', border: '#DDD6FE', label: 'UPI' },
   BANK: { icon: 'business', bg: '#EFF6FF', color: '#1D4ED8', border: '#BFDBFE', label: 'BANK' },

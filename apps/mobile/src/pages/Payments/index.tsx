@@ -197,15 +197,6 @@ export function PaymentsPage({
       onPress: () => navigateSubpage('WAGE', '/payments/wage'),
     },
     {
-      id: 'material',
-      title: 'Material Bill',
-      subtitle: 'Record material purchase & supplier bills',
-      icon: 'cube-outline',
-      iconColor: '#A16207',
-      iconBg: '#FEF9C3',
-      onPress: () => navigateSubpage('MATERIAL', '/payments/material'),
-    },
-    {
       id: 'expense',
       title: 'Site Expense',
       subtitle: 'Record fuel, tea, rent & site expenses',
@@ -220,7 +211,7 @@ export function PaymentsPage({
     <View style={styles.pageWrapper}>
       <TopNavBar
         title="Payment"
-        subtitle="Receipts, wages, material & expenses"
+        subtitle="Receipts, wages & site expenses"
         userInitials={data.user?.name}
         organizationName={data.organization?.name}
         onOpenProfile={onOpenProfile}

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -9,8 +9,10 @@ import {
   TextInput,
   ActivityIndicator,
   Platform,
+  Modal,
+  Keyboard,
+  useWindowDimensions,
 } from 'react-native';
-import { Picker } from '@react-native-picker/picker';
 import { Colors } from '../../theme/colors';
 import { AppIcon } from '../../components/icons/AppIcon';
 import { Card } from '../../components/common/Card';
@@ -64,6 +66,82 @@ export function ExtraWorkPage({
   siteId: initialSiteId,
 }: ExtraWorkPageProps) {
   const { lang } = useLanguage();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+
+  // Floating Dropdown State
+  type ExtraDropdownKind = 'SITE' | 'APPROVAL' | 'STATUS';
+  const [openDropdown, setOpenDropdown] = useState<ExtraDropdownKind | null>(null);
+  const [dropdownAnchor, setDropdownAnchor] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const siteTriggerRef = useRef<View | null>(null);
+  const approvalTriggerRef = useRef<View | null>(null);
+  const statusTriggerRef = useRef<View | null>(null);
+
+  const openMenu = (kind: ExtraDropdownKind, ref: React.RefObject<View | null>) => {
+    Keyboard.dismiss();
+    if (openDropdown === kind) {
+      setOpenDropdown(null);
+      return;
+    }
+    const node = ref.current;
+    if (node && typeof node.measureInWindow === 'function') {
+      node.measureInWindow((x, y, width, height) => {
+        if (width > 0) {
+          setDropdownAnchor({ x, y, width, height });
+        } else {
+          setDropdownAnchor({
+            x: 16,
+            y: Math.round(windowHeight * 0.28),
+            width: Math.min(windowWidth - 32, 600),
+            height: 44,
+          });
+        }
+        setOpenDropdown(kind);
+      });
+    } else {
+      setDropdownAnchor({
+        x: 16,
+        y: Math.round(windowHeight * 0.28),
+        width: Math.min(windowWidth - 32, 600),
+        height: 44,
+      });
+      setOpenDropdown(kind);
+    }
+  };
+
+  const menuPositionStyle = useMemo(() => {
+    if (!dropdownAnchor) return {};
+    const maxMenuH = 240;
+    const minW = openDropdown === 'APPROVAL' ? 230 : openDropdown === 'STATUS' ? 175 : dropdownAnchor.width;
+    const menuWidth = Math.min(windowWidth - 16, Math.max(dropdownAnchor.width, minW));
+    const spaceBelow = windowHeight - (dropdownAnchor.y + dropdownAnchor.height);
+    const openUpward = spaceBelow < maxMenuH + 16 && dropdownAnchor.y > spaceBelow;
+    const preferredLeft =
+      dropdownAnchor.x + menuWidth <= windowWidth - 8
+        ? dropdownAnchor.x
+        : dropdownAnchor.x + dropdownAnchor.width - menuWidth;
+    const left = Math.max(8, Math.min(preferredLeft, windowWidth - menuWidth - 8));
+    if (openUpward) {
+      return {
+        position: 'absolute' as const,
+        bottom: Math.max(12, windowHeight - dropdownAnchor.y + 4),
+        left,
+        width: menuWidth,
+        maxHeight: Math.min(maxMenuH, Math.max(120, dropdownAnchor.y - 16)),
+      };
+    }
+    return {
+      position: 'absolute' as const,
+      top: dropdownAnchor.y + dropdownAnchor.height + 6,
+      left,
+      width: menuWidth,
+      maxHeight: Math.min(maxMenuH, Math.max(120, spaceBelow - 16)),
+    };
+  }, [dropdownAnchor, openDropdown, windowWidth, windowHeight]);
 
   // Form State
   const [formSiteId, setFormSiteId] = useState<string>(
@@ -220,29 +298,26 @@ export function ExtraWorkPage({
                 <Text style={styles.inputLabel}>
                   {lang === 'hi' ? 'कार्य स्थल (Work Site) *' : 'Work Site *'}
                 </Text>
-                <View style={styles.siteBoxContainer}>
-                  <AppIcon name="business" size={16} color="#0284C7" />
-                  <Text style={styles.siteBoxText} numberOfLines={1}>
-                    {selectedSite
-                      ? `🏢 ${selectedSite.name}`
-                      : (lang === 'hi' ? 'साइट चुनें' : 'Select Work Site')}
-                  </Text>
-                  <AppIcon name="chevron-down" size={14} color="#64748B" />
-                  <Picker
-                    mode="dropdown"
-                    selectedValue={formSiteId}
-                    onValueChange={(val) => setFormSiteId(String(val))}
-                    style={styles.pickerOverlay}
-                    dropdownIconColor="transparent"
+                <View ref={siteTriggerRef} collapsable={false}>
+                  <Pressable
+                    onPress={() => openMenu('SITE', siteTriggerRef)}
+                    style={[
+                      styles.siteBoxContainer,
+                      openDropdown === 'SITE' && styles.siteBoxContainerActive,
+                    ]}
                   >
-                    {data.sites.map((s) => (
-                      <Picker.Item
-                        key={s.id}
-                        label={`🏢 ${s.name}`}
-                        value={s.id}
-                      />
-                    ))}
-                  </Picker>
+                    <AppIcon name="business-outline" size={17} color="#0284C7" />
+                    <Text style={styles.siteBoxText} numberOfLines={1}>
+                      {selectedSite
+                        ? selectedSite.name
+                        : (lang === 'hi' ? 'साइट चुनें' : 'Select Work Site')}
+                    </Text>
+                    <AppIcon
+                      name={openDropdown === 'SITE' ? 'chevron-up' : 'chevron-down'}
+                      size={15}
+                      color="#64748B"
+                    />
+                  </Pressable>
                 </View>
               </View>
 
@@ -299,23 +374,24 @@ export function ExtraWorkPage({
                   <Text style={styles.inputLabel}>
                     {lang === 'hi' ? 'ग्राहक अप्रूवल माध्यम *' : 'Approval Confirmation *'}
                   </Text>
-                  <View style={styles.siteBoxContainer}>
-                    <AppIcon name="checkmark-circle" size={16} color="#0284C7" />
-                    <Text style={styles.siteBoxText} numberOfLines={1}>
-                      {formReference}
-                    </Text>
-                    <AppIcon name="chevron-down" size={14} color="#64748B" />
-                    <Picker
-                      mode="dropdown"
-                      selectedValue={formReference}
-                      onValueChange={(val) => setFormReference(String(val))}
-                      style={styles.pickerOverlay}
-                      dropdownIconColor="transparent"
+                  <View ref={approvalTriggerRef} collapsable={false}>
+                    <Pressable
+                      onPress={() => openMenu('APPROVAL', approvalTriggerRef)}
+                      style={[
+                        styles.siteBoxContainer,
+                        openDropdown === 'APPROVAL' && styles.siteBoxContainerActive,
+                      ]}
                     >
-                      {APPROVAL_PRESETS.map((app) => (
-                        <Picker.Item key={app} label={app} value={app} />
-                      ))}
-                    </Picker>
+                      <AppIcon name="checkmark-circle-outline" size={17} color="#0284C7" />
+                      <Text style={styles.siteBoxText} numberOfLines={1}>
+                        {formReference}
+                      </Text>
+                      <AppIcon
+                        name={openDropdown === 'APPROVAL' ? 'chevron-up' : 'chevron-down'}
+                        size={15}
+                        color="#64748B"
+                      />
+                    </Pressable>
                   </View>
                 </View>
 
@@ -323,35 +399,36 @@ export function ExtraWorkPage({
                   <Text style={styles.inputLabel}>
                     {lang === 'hi' ? 'पेमेंट / बिल स्थिति *' : 'Billing Status *'}
                   </Text>
-                  <View style={styles.siteBoxContainer}>
-                    <AppIcon
-                      name={
-                        formMode === 'RECORD'
-                          ? 'document-text'
-                          : formMode === 'CASH'
-                            ? 'cash'
-                            : formMode === 'UPI'
-                              ? 'card'
-                              : 'business'
-                      }
-                      size={16}
-                      color="#0284C7"
-                    />
-                    <Text style={styles.siteBoxText} numberOfLines={1}>
-                      {EXTRA_STATUS_OPTIONS.find((s) => s.key === formMode)?.label || formMode}
-                    </Text>
-                    <AppIcon name="chevron-down" size={14} color="#64748B" />
-                    <Picker
-                      mode="dropdown"
-                      selectedValue={formMode}
-                      onValueChange={(val) => setFormMode(String(val))}
-                      style={styles.pickerOverlay}
-                      dropdownIconColor="transparent"
+                  <View ref={statusTriggerRef} collapsable={false}>
+                    <Pressable
+                      onPress={() => openMenu('STATUS', statusTriggerRef)}
+                      style={[
+                        styles.siteBoxContainer,
+                        openDropdown === 'STATUS' && styles.siteBoxContainerActive,
+                      ]}
                     >
-                      {EXTRA_STATUS_OPTIONS.map((opt) => (
-                        <Picker.Item key={opt.key} label={opt.label} value={opt.key} />
-                      ))}
-                    </Picker>
+                      <AppIcon
+                        name={
+                          formMode === 'RECORD'
+                            ? 'document-text-outline'
+                            : formMode === 'CASH'
+                              ? 'cash-outline'
+                              : formMode === 'UPI'
+                                ? 'card-outline'
+                                : 'business-outline'
+                        }
+                        size={17}
+                        color="#0284C7"
+                      />
+                      <Text style={styles.siteBoxText} numberOfLines={1}>
+                        {EXTRA_STATUS_OPTIONS.find((s) => s.key === formMode)?.label || formMode}
+                      </Text>
+                      <AppIcon
+                        name={openDropdown === 'STATUS' ? 'chevron-up' : 'chevron-down'}
+                        size={15}
+                        color="#64748B"
+                      />
+                    </Pressable>
                   </View>
                 </View>
               </View>
@@ -448,6 +525,168 @@ export function ExtraWorkPage({
         </View>
       </ScrollView>
 
+      {/* Floating Dropdown Overlay Modal */}
+      <Modal
+        transparent
+        visible={openDropdown !== null}
+        animationType="none"
+        onRequestClose={() => setOpenDropdown(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setOpenDropdown(null)}
+          />
+          <View style={[styles.floatingDropdownCard, menuPositionStyle]}>
+            {openDropdown === 'SITE' && (
+              data.sites.length === 0 ? (
+                <Text style={styles.dropdownEmptyText}>
+                  No sites available. Create a site first.
+                </Text>
+              ) : (
+                <ScrollView
+                  style={styles.dropdownScroll}
+                  nestedScrollEnabled
+                  keyboardShouldPersistTaps="handled"
+                >
+                  {data.sites.map((s, idx) => {
+                    const selected = s.id === formSiteId;
+                    const subtitle = s.address || s.location;
+                    return (
+                      <Pressable
+                        key={s.id}
+                        onPress={() => {
+                          setFormSiteId(String(s.id));
+                          setOpenDropdown(null);
+                        }}
+                        style={[
+                          styles.dropdownItem,
+                          idx < data.sites.length - 1 && styles.dropdownItemBorder,
+                          selected && styles.dropdownItemSelected,
+                        ]}
+                      >
+                        <View style={styles.dropdownItemLeft}>
+                          <AppIcon
+                            name="business-outline"
+                            size={17}
+                            color={selected ? '#1D4ED8' : '#64748B'}
+                          />
+                          <View style={{ flex: 1 }}>
+                            <Text
+                              style={[
+                                styles.dropdownItemText,
+                                selected && styles.dropdownItemTextSelected,
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {s.name}
+                            </Text>
+                            {subtitle ? (
+                              <Text style={styles.dropdownItemSub} numberOfLines={1}>
+                                {subtitle}
+                              </Text>
+                            ) : null}
+                          </View>
+                        </View>
+                        {selected && <AppIcon name="checkmark" size={17} color="#1D4ED8" />}
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              )
+            )}
+
+            {openDropdown === 'APPROVAL' && (
+              <ScrollView
+                style={styles.dropdownScroll}
+                nestedScrollEnabled
+                keyboardShouldPersistTaps="handled"
+              >
+                {APPROVAL_PRESETS.map((app, idx) => {
+                  const selected = app === formReference;
+                  return (
+                    <Pressable
+                      key={app}
+                      onPress={() => {
+                        setFormReference(app);
+                        setOpenDropdown(null);
+                      }}
+                      style={[
+                        styles.dropdownItem,
+                        idx < APPROVAL_PRESETS.length - 1 && styles.dropdownItemBorder,
+                        selected && styles.dropdownItemSelected,
+                      ]}
+                    >
+                      <View style={styles.dropdownItemLeft}>
+                        <AppIcon
+                          name="checkmark-circle-outline"
+                          size={17}
+                          color={selected ? '#1D4ED8' : '#64748B'}
+                        />
+                        <Text
+                          style={[
+                            styles.dropdownItemText,
+                            selected && styles.dropdownItemTextSelected,
+                            { flex: 1 },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {app}
+                        </Text>
+                      </View>
+                      {selected && <AppIcon name="checkmark" size={17} color="#1D4ED8" />}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            )}
+
+            {openDropdown === 'STATUS' && (
+              <ScrollView
+                style={styles.dropdownScroll}
+                nestedScrollEnabled
+                keyboardShouldPersistTaps="handled"
+              >
+                {EXTRA_STATUS_OPTIONS.map((opt, idx) => {
+                  const selected = opt.key === formMode;
+                  return (
+                    <Pressable
+                      key={opt.key}
+                      onPress={() => {
+                        setFormMode(opt.key);
+                        setOpenDropdown(null);
+                      }}
+                      style={[
+                        styles.dropdownItem,
+                        idx < EXTRA_STATUS_OPTIONS.length - 1 && styles.dropdownItemBorder,
+                        selected && styles.dropdownItemSelected,
+                      ]}
+                    >
+                      <View style={styles.dropdownItemLeft}>
+                        <AppIcon
+                          name={`${opt.icon}-outline`}
+                          size={17}
+                          color={selected ? '#1D4ED8' : '#64748B'}
+                        />
+                        <Text
+                          style={[
+                            styles.dropdownItemText,
+                            selected && styles.dropdownItemTextSelected,
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                      </View>
+                      {selected && <AppIcon name="checkmark" size={17} color="#1D4ED8" />}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
+
       {/* Date Picker Modal */}
       {isCalendarOpen && (
         <CalendarPickerModal
@@ -482,39 +721,92 @@ const styles = StyleSheet.create({
   container: { padding: 16, gap: 14, maxWidth: 960, width: '100%', alignSelf: 'center' },
 
   siteBoxContainer: {
-    height: 42,
+    height: 44,
     backgroundColor: '#F8FAFC',
     borderWidth: 1.5,
     borderColor: '#CBD5E1',
     borderRadius: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
+    paddingHorizontal: 11,
     position: 'relative',
     width: '100%',
     overflow: 'hidden',
+    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
+  },
+  siteBoxContainerActive: {
+    borderColor: '#2563EB',
+    backgroundColor: '#FFFFFF',
   },
   siteBoxText: {
     flex: 1,
     flexShrink: 1,
     minWidth: 0,
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: '600',
     color: '#0F172A',
-    marginHorizontal: 6,
+    marginHorizontal: 8,
   },
-  pickerOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    opacity: 0,
-    width: '100%',
-    height: '100%',
-    maxWidth: '100%',
-    zIndex: 10,
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.14)',
+  },
+  floatingDropdownCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.15,
+    shadowRadius: 18,
+    elevation: 10,
+  },
+  dropdownScroll: {
+    maxHeight: 236,
+  },
+  dropdownEmptyText: {
+    padding: 14,
+    fontSize: 13,
+    color: '#64748B',
+    textAlign: 'center',
+  },
+  dropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 10,
     ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
+  },
+  dropdownItemBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  dropdownItemSelected: {
+    backgroundColor: '#EFF6FF',
+  },
+  dropdownItemLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+    minWidth: 0,
+  },
+  dropdownItemText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  dropdownItemTextSelected: {
+    color: '#1D4ED8',
+  },
+  dropdownItemSub: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 2,
   },
 
   inlineFormCard: {

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -8,8 +8,9 @@ import {
   RefreshControl,
   Platform,
   Share,
+  Modal,
+  useWindowDimensions,
 } from 'react-native';
-import { Picker } from '@react-native-picker/picker';
 import { Colors } from '../../theme/colors';
 import { AppIcon } from '../../components/icons/AppIcon';
 import { TopNavBar } from '../../components/common/TopNavBar';
@@ -48,6 +49,63 @@ export function MonthlyAttendancePage({
   onMonthYearChange,
 }: MonthlyAttendancePageProps) {
   const { t, lang } = useLanguage();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+
+  // Anchored worker dropdown state
+  const [workerMenuOpen, setWorkerMenuOpen] = useState(false);
+  const [workerMenuAnchor, setWorkerMenuAnchor] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const workerTriggerRef = useRef<View | null>(null);
+
+  const openWorkerMenu = () => {
+    if (workerMenuOpen) {
+      setWorkerMenuOpen(false);
+      return;
+    }
+    const node = workerTriggerRef.current;
+    if (node && typeof node.measureInWindow === 'function') {
+      node.measureInWindow((x, y, width, height) => {
+        if (width > 0) {
+          setWorkerMenuAnchor({ x, y, width, height });
+        } else {
+          setWorkerMenuAnchor({
+            x: 16,
+            y: 160,
+            width: Math.min(windowWidth - 32, 480),
+            height: 44,
+          });
+        }
+        setWorkerMenuOpen(true);
+      });
+    } else {
+      setWorkerMenuAnchor({
+        x: 16,
+        y: 160,
+        width: Math.min(windowWidth - 32, 480),
+        height: 44,
+      });
+      setWorkerMenuOpen(true);
+    }
+  };
+
+  const workerMenuPositionStyle = useMemo(() => {
+    if (!workerMenuAnchor) return {};
+    const maxMenuH = 260;
+    const menuWidth = Math.min(windowWidth - 16, Math.max(workerMenuAnchor.width, 220));
+    const spaceBelow = windowHeight - (workerMenuAnchor.y + workerMenuAnchor.height);
+    const left = Math.max(8, Math.min(workerMenuAnchor.x, windowWidth - menuWidth - 8));
+    return {
+      position: 'absolute' as const,
+      top: workerMenuAnchor.y + workerMenuAnchor.height + 6,
+      left,
+      width: menuWidth,
+      maxHeight: Math.min(maxMenuH, Math.max(120, spaceBelow - 16)),
+    };
+  }, [workerMenuAnchor, windowWidth, windowHeight]);
 
   // Month Register State
   const now = new Date();
@@ -352,37 +410,28 @@ export function MonthlyAttendancePage({
               <View style={styles.calendarMatrixCard}>
                 {/* Worker Header (Exact same Labour / Worker Select Bar) & Quick Action Buttons */}
                 <View style={styles.workerReportHeaderBox}>
-                  {/* Worker Select Bar - Clean Name Only */}
-                  <View
-                    style={[
-                      styles.filterBoxEqual,
-                      styles.labourDropdownTrigger,
-                      { position: 'relative', flex: 1, marginRight: 8 },
-                      styles.labourDropdownTriggerSelected,
-                    ]}
-                  >
-                    <Text style={styles.dropdownSelectedValue} numberOfLines={1}>
-                      {currentMonthlyWorker ? currentMonthlyWorker.name : 'Select Labour'}
-                    </Text>
-
-                    <AppIcon name="chevron-down" size={16} color="#64748B" />
-
-                    {/* Universal Native Picker for Mobile (Android/iOS) & Web - Individual Workers Only */}
-                    <Picker
-                      mode="dropdown"
-                      selectedValue={selectedWorkerId || currentMonthlyWorker?.id}
-                      onValueChange={(val: any) => setSelectedWorkerId(String(val))}
-                      style={styles.nativeHiddenPicker}
-                      dropdownIconColor="transparent"
+                  {/* Worker Select Bar - BHIM-style Floating Dropdown */}
+                  <View ref={workerTriggerRef} collapsable={false} style={{ flex: 1, marginRight: 8 }}>
+                    <Pressable
+                      onPress={openWorkerMenu}
+                      style={({ pressed }) => [
+                        styles.filterBoxEqual,
+                        styles.labourDropdownTrigger,
+                        styles.labourDropdownTriggerSelected,
+                        workerMenuOpen && styles.workerTriggerActive,
+                        pressed && { opacity: 0.9 },
+                      ]}
                     >
-                      {data.workers.map((w) => (
-                        <Picker.Item
-                          key={w.id}
-                          label={`${w.name}${w.skill ? ` (${w.skill})` : ''}`}
-                          value={w.id}
-                        />
-                      ))}
-                    </Picker>
+                      <AppIcon name="person-outline" size={17} color="#2563EB" />
+                      <Text style={styles.dropdownSelectedValue} numberOfLines={1}>
+                        {currentMonthlyWorker ? currentMonthlyWorker.name : 'Select Labour'}
+                      </Text>
+                      <AppIcon
+                        name={workerMenuOpen ? 'chevron-up' : 'chevron-down'}
+                        size={16}
+                        color="#64748B"
+                      />
+                    </Pressable>
                   </View>
 
                   {/* Action Icon Buttons: PDF Download & WhatsApp */}
@@ -556,6 +605,75 @@ export function MonthlyAttendancePage({
         </View>
       </ScrollView>
 
+      {/* Worker Floating Dropdown Modal */}
+      <Modal
+        transparent
+        visible={workerMenuOpen}
+        animationType="none"
+        onRequestClose={() => setWorkerMenuOpen(false)}
+      >
+        <View style={styles.workerModalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setWorkerMenuOpen(false)}
+          />
+          <View style={[styles.workerDropdownCard, workerMenuPositionStyle]}>
+            {data.workers.length === 0 ? (
+              <Text style={styles.workerDropdownEmptyText}>No workers available.</Text>
+            ) : (
+              <ScrollView
+                style={styles.workerDropdownScroll}
+                nestedScrollEnabled
+                keyboardShouldPersistTaps="handled"
+              >
+                {data.workers.map((w, idx) => {
+                  const selected = w.id === (selectedWorkerId || currentMonthlyWorker?.id);
+                  return (
+                    <Pressable
+                      key={w.id}
+                      onPress={() => {
+                        setSelectedWorkerId(String(w.id));
+                        setWorkerMenuOpen(false);
+                      }}
+                      style={[
+                        styles.workerDropdownItem,
+                        idx < data.workers.length - 1 && styles.workerDropdownItemBorder,
+                        selected && styles.workerDropdownItemSelected,
+                      ]}
+                    >
+                      <View style={styles.workerDropdownItemLeft}>
+                        <AppIcon
+                          name="person-outline"
+                          size={17}
+                          color={selected ? '#1D4ED8' : '#64748B'}
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            style={[
+                              styles.workerDropdownItemText,
+                              selected && styles.workerDropdownItemTextSelected,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {w.name}
+                          </Text>
+                          {w.skill ? (
+                            <Text style={styles.workerDropdownItemSub} numberOfLines={1}>
+                              {w.skill}
+                            </Text>
+                          ) : null}
+                        </View>
+                      </View>
+                      {selected && <AppIcon name="checkmark" size={17} color="#1D4ED8" />}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
+
       {/* Month Calendar Picker Modal */}
       <CalendarPickerModal
         visible={isMonthCalendarOpen}
@@ -706,18 +824,72 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#0F172A',
     flex: 1,
+    marginLeft: 8,
   },
-  nativeHiddenPicker: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    opacity: 0,
-    width: '100%',
-    height: '100%',
-    zIndex: 10,
+  workerTriggerActive: {
+    borderColor: '#2563EB',
+    backgroundColor: '#FFFFFF',
+  },
+  workerModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.14)',
+  },
+  workerDropdownCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.15,
+    shadowRadius: 18,
+    elevation: 10,
+  },
+  workerDropdownScroll: {
+    maxHeight: 256,
+  },
+  workerDropdownEmptyText: {
+    padding: 14,
+    fontSize: 13,
+    color: '#64748B',
+    textAlign: 'center',
+  },
+  workerDropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 10,
     ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
+  },
+  workerDropdownItemBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  workerDropdownItemSelected: {
+    backgroundColor: '#EFF6FF',
+  },
+  workerDropdownItemLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+    minWidth: 0,
+  },
+  workerDropdownItemText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  workerDropdownItemTextSelected: {
+    color: '#1D4ED8',
+  },
+  workerDropdownItemSub: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 2,
   },
 
   /* Calendar Matrix Card */

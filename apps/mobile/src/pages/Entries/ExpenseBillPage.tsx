@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -9,8 +9,10 @@ import {
   TextInput,
   ActivityIndicator,
   Platform,
+  Modal,
+  Keyboard,
+  useWindowDimensions,
 } from 'react-native';
-import { Picker } from '@react-native-picker/picker';
 import { Colors } from '../../theme/colors';
 import { AppIcon } from '../../components/icons/AppIcon';
 import { Card } from '../../components/common/Card';
@@ -50,6 +52,21 @@ const EXPENSE_CATEGORIES = [
   'Other Site Expense',
 ];
 
+const EXPENSE_CATEGORY_ICONS: Record<string, string> = {
+  'Fuel & Diesel': 'flame-outline',
+  'Tea & Refreshment': 'cafe-outline',
+  'Machine Rent': 'cog-outline',
+  'Transport & Freight': 'car-outline',
+  'Tools & Hardware': 'hammer-outline',
+  'Repairs & Maintenance': 'construct-outline',
+  'Food & Ration': 'restaurant-outline',
+  'Electricity & Water': 'flash-outline',
+  'Other Site Expense': 'receipt-outline',
+};
+
+const getCategoryIcon = (category: string): string =>
+  EXPENSE_CATEGORY_ICONS[category] || 'pricetag-outline';
+
 const PAYMENT_MODES = [
   { key: 'CASH', label: 'Cash', icon: 'cash' },
   { key: 'UPI', label: 'UPI', icon: 'card' },
@@ -70,6 +87,82 @@ export function ExpenseBillPage({
   siteId: initialSiteId,
 }: ExpenseBillPageProps) {
   const { lang } = useLanguage();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+
+  // Floating Dropdown State
+  type ExpenseDropdownKind = 'SITE' | 'CATEGORY' | 'MODE';
+  const [openDropdown, setOpenDropdown] = useState<ExpenseDropdownKind | null>(null);
+  const [dropdownAnchor, setDropdownAnchor] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const siteTriggerRef = useRef<View | null>(null);
+  const categoryTriggerRef = useRef<View | null>(null);
+  const modeTriggerRef = useRef<View | null>(null);
+
+  const openMenu = (kind: ExpenseDropdownKind, ref: React.RefObject<View | null>) => {
+    Keyboard.dismiss();
+    if (openDropdown === kind) {
+      setOpenDropdown(null);
+      return;
+    }
+    const node = ref.current;
+    if (node && typeof node.measureInWindow === 'function') {
+      node.measureInWindow((x, y, width, height) => {
+        if (width > 0) {
+          setDropdownAnchor({ x, y, width, height });
+        } else {
+          setDropdownAnchor({
+            x: 16,
+            y: Math.round(windowHeight * 0.28),
+            width: Math.min(windowWidth - 32, 600),
+            height: 44,
+          });
+        }
+        setOpenDropdown(kind);
+      });
+    } else {
+      setDropdownAnchor({
+        x: 16,
+        y: Math.round(windowHeight * 0.28),
+        width: Math.min(windowWidth - 32, 600),
+        height: 44,
+      });
+      setOpenDropdown(kind);
+    }
+  };
+
+  const menuPositionStyle = useMemo(() => {
+    if (!dropdownAnchor) return {};
+    const maxMenuH = 240;
+    const minW = openDropdown === 'CATEGORY' ? 220 : openDropdown === 'MODE' ? 180 : dropdownAnchor.width;
+    const menuWidth = Math.min(windowWidth - 16, Math.max(dropdownAnchor.width, minW));
+    const spaceBelow = windowHeight - (dropdownAnchor.y + dropdownAnchor.height);
+    const openUpward = spaceBelow < maxMenuH + 16 && dropdownAnchor.y > spaceBelow;
+    const preferredLeft =
+      dropdownAnchor.x + menuWidth <= windowWidth - 8
+        ? dropdownAnchor.x
+        : dropdownAnchor.x + dropdownAnchor.width - menuWidth;
+    const left = Math.max(8, Math.min(preferredLeft, windowWidth - menuWidth - 8));
+    if (openUpward) {
+      return {
+        position: 'absolute' as const,
+        bottom: Math.max(12, windowHeight - dropdownAnchor.y + 4),
+        left,
+        width: menuWidth,
+        maxHeight: Math.min(maxMenuH, Math.max(120, dropdownAnchor.y - 16)),
+      };
+    }
+    return {
+      position: 'absolute' as const,
+      top: dropdownAnchor.y + dropdownAnchor.height + 6,
+      left,
+      width: menuWidth,
+      maxHeight: Math.min(maxMenuH, Math.max(120, spaceBelow - 16)),
+    };
+  }, [dropdownAnchor, openDropdown, windowWidth, windowHeight]);
 
   // Form State
   const [formSiteId, setFormSiteId] = useState<string>(
@@ -210,27 +303,24 @@ export function ExpenseBillPage({
               {/* Site Selector */}
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>Work Site *</Text>
-                <View style={styles.siteBoxContainer}>
-                  <AppIcon name="business" size={16} color="#0284C7" />
-                  <Text style={styles.siteBoxText} numberOfLines={1}>
-                    {selectedSite ? `🏢 ${selectedSite.name}` : 'Select Work Site'}
-                  </Text>
-                  <AppIcon name="chevron-down" size={14} color="#64748B" />
-                  <Picker
-                    mode="dropdown"
-                    selectedValue={formSiteId}
-                    onValueChange={(val) => setFormSiteId(String(val))}
-                    style={styles.pickerOverlay}
-                    dropdownIconColor="transparent"
+                <View ref={siteTriggerRef} collapsable={false}>
+                  <Pressable
+                    onPress={() => openMenu('SITE', siteTriggerRef)}
+                    style={[
+                      styles.siteBoxContainer,
+                      openDropdown === 'SITE' && styles.siteBoxContainerActive,
+                    ]}
                   >
-                    {data.sites.map((s) => (
-                      <Picker.Item
-                        key={s.id}
-                        label={`🏢 ${s.name}`}
-                        value={s.id}
-                      />
-                    ))}
-                  </Picker>
+                    <AppIcon name="business-outline" size={17} color="#0284C7" />
+                    <Text style={styles.siteBoxText} numberOfLines={1}>
+                      {selectedSite ? selectedSite.name : 'Select Work Site'}
+                    </Text>
+                    <AppIcon
+                      name={openDropdown === 'SITE' ? 'chevron-up' : 'chevron-down'}
+                      size={15}
+                      color="#64748B"
+                    />
+                  </Pressable>
                 </View>
               </View>
 
@@ -238,23 +328,24 @@ export function ExpenseBillPage({
               <View style={styles.twoColRow}>
                 <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
                   <Text style={styles.inputLabel}>Expense Category *</Text>
-                  <View style={styles.siteBoxContainer}>
-                    <AppIcon name="apps" size={16} color="#7C3AED" />
-                    <Text style={styles.siteBoxText} numberOfLines={1}>
-                      {formCategory}
-                    </Text>
-                    <AppIcon name="chevron-down" size={14} color="#64748B" />
-                    <Picker
-                      mode="dropdown"
-                      selectedValue={formCategory}
-                      onValueChange={(val) => setFormCategory(String(val))}
-                      style={styles.pickerOverlay}
-                      dropdownIconColor="transparent"
+                  <View ref={categoryTriggerRef} collapsable={false}>
+                    <Pressable
+                      onPress={() => openMenu('CATEGORY', categoryTriggerRef)}
+                      style={[
+                        styles.siteBoxContainer,
+                        openDropdown === 'CATEGORY' && styles.siteBoxContainerActive,
+                      ]}
                     >
-                      {EXPENSE_CATEGORIES.map((cat) => (
-                        <Picker.Item key={cat} label={cat} value={cat} />
-                      ))}
-                    </Picker>
+                      <AppIcon name={getCategoryIcon(formCategory)} size={17} color="#7C3AED" />
+                      <Text style={styles.siteBoxText} numberOfLines={1}>
+                        {formCategory}
+                      </Text>
+                      <AppIcon
+                        name={openDropdown === 'CATEGORY' ? 'chevron-up' : 'chevron-down'}
+                        size={15}
+                        color="#64748B"
+                      />
+                    </Pressable>
                   </View>
                 </View>
 
@@ -316,37 +407,38 @@ export function ExpenseBillPage({
                 {/* 2. Payment Mode Dropdown Card */}
                 <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
                   <Text style={styles.inputLabel}>Payment Mode *</Text>
-                  <View style={styles.siteBoxContainer}>
-                    <AppIcon
-                      name={
-                        formMode === 'CASH'
-                          ? 'cash'
-                          : formMode === 'UPI'
-                            ? 'card'
-                            : formMode === 'RECORD'
-                              ? 'document-text'
-                              : formMode === 'BANK'
-                                ? 'business'
-                                : 'receipt'
-                      }
-                      size={16}
-                      color="#7C3AED"
-                    />
-                    <Text style={styles.siteBoxText} numberOfLines={1}>
-                      {PAYMENT_MODES.find((m) => m.key === formMode)?.label || formMode}
-                    </Text>
-                    <AppIcon name="chevron-down" size={14} color="#64748B" />
-                    <Picker
-                      mode="dropdown"
-                      selectedValue={formMode}
-                      onValueChange={(val) => setFormMode(String(val))}
-                      style={styles.pickerOverlay}
-                      dropdownIconColor="transparent"
+                  <View ref={modeTriggerRef} collapsable={false}>
+                    <Pressable
+                      onPress={() => openMenu('MODE', modeTriggerRef)}
+                      style={[
+                        styles.siteBoxContainer,
+                        openDropdown === 'MODE' && styles.siteBoxContainerActive,
+                      ]}
                     >
-                      {PAYMENT_MODES.map((m) => (
-                        <Picker.Item key={m.key} label={m.label} value={m.key} />
-                      ))}
-                    </Picker>
+                      <AppIcon
+                        name={
+                          formMode === 'CASH'
+                            ? 'cash-outline'
+                            : formMode === 'UPI'
+                              ? 'card-outline'
+                              : formMode === 'RECORD'
+                                ? 'document-text-outline'
+                                : formMode === 'BANK'
+                                  ? 'business-outline'
+                                  : 'receipt-outline'
+                        }
+                        size={17}
+                        color="#7C3AED"
+                      />
+                      <Text style={styles.siteBoxText} numberOfLines={1}>
+                        {PAYMENT_MODES.find((m) => m.key === formMode)?.label || formMode}
+                      </Text>
+                      <AppIcon
+                        name={openDropdown === 'MODE' ? 'chevron-up' : 'chevron-down'}
+                        size={15}
+                        color="#64748B"
+                      />
+                    </Pressable>
                   </View>
                 </View>
               </View>
@@ -430,6 +522,168 @@ export function ExpenseBillPage({
         </View>
       </ScrollView>
 
+      {/* Floating Dropdown Overlay Modal */}
+      <Modal
+        transparent
+        visible={openDropdown !== null}
+        animationType="none"
+        onRequestClose={() => setOpenDropdown(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setOpenDropdown(null)}
+          />
+          <View style={[styles.floatingDropdownCard, menuPositionStyle]}>
+            {openDropdown === 'SITE' && (
+              data.sites.length === 0 ? (
+                <Text style={styles.dropdownEmptyText}>
+                  No sites available. Create a site first.
+                </Text>
+              ) : (
+                <ScrollView
+                  style={styles.dropdownScroll}
+                  nestedScrollEnabled
+                  keyboardShouldPersistTaps="handled"
+                >
+                  {data.sites.map((s, idx) => {
+                    const selected = s.id === formSiteId;
+                    const subtitle = s.address || s.location;
+                    return (
+                      <Pressable
+                        key={s.id}
+                        onPress={() => {
+                          setFormSiteId(String(s.id));
+                          setOpenDropdown(null);
+                        }}
+                        style={[
+                          styles.dropdownItem,
+                          idx < data.sites.length - 1 && styles.dropdownItemBorder,
+                          selected && styles.dropdownItemSelected,
+                        ]}
+                      >
+                        <View style={styles.dropdownItemLeft}>
+                          <AppIcon
+                            name="business-outline"
+                            size={17}
+                            color={selected ? '#1D4ED8' : '#64748B'}
+                          />
+                          <View style={{ flex: 1 }}>
+                            <Text
+                              style={[
+                                styles.dropdownItemText,
+                                selected && styles.dropdownItemTextSelected,
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {s.name}
+                            </Text>
+                            {subtitle ? (
+                              <Text style={styles.dropdownItemSub} numberOfLines={1}>
+                                {subtitle}
+                              </Text>
+                            ) : null}
+                          </View>
+                        </View>
+                        {selected && <AppIcon name="checkmark" size={17} color="#1D4ED8" />}
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              )
+            )}
+
+            {openDropdown === 'CATEGORY' && (
+              <ScrollView
+                style={styles.dropdownScroll}
+                nestedScrollEnabled
+                keyboardShouldPersistTaps="handled"
+              >
+                {EXPENSE_CATEGORIES.map((cat, idx) => {
+                  const selected = cat === formCategory;
+                  return (
+                    <Pressable
+                      key={cat}
+                      onPress={() => {
+                        setFormCategory(cat);
+                        setOpenDropdown(null);
+                      }}
+                      style={[
+                        styles.dropdownItem,
+                        idx < EXPENSE_CATEGORIES.length - 1 && styles.dropdownItemBorder,
+                        selected && styles.dropdownItemSelected,
+                      ]}
+                    >
+                      <View style={styles.dropdownItemLeft}>
+                        <AppIcon
+                          name={getCategoryIcon(cat)}
+                          size={17}
+                          color={selected ? '#1D4ED8' : '#64748B'}
+                        />
+                        <Text
+                          style={[
+                            styles.dropdownItemText,
+                            selected && styles.dropdownItemTextSelected,
+                            { flex: 1 },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {cat}
+                        </Text>
+                      </View>
+                      {selected && <AppIcon name="checkmark" size={17} color="#1D4ED8" />}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            )}
+
+            {openDropdown === 'MODE' && (
+              <ScrollView
+                style={styles.dropdownScroll}
+                nestedScrollEnabled
+                keyboardShouldPersistTaps="handled"
+              >
+                {PAYMENT_MODES.map((m, idx) => {
+                  const selected = m.key === formMode;
+                  return (
+                    <Pressable
+                      key={m.key}
+                      onPress={() => {
+                        setFormMode(m.key);
+                        setOpenDropdown(null);
+                      }}
+                      style={[
+                        styles.dropdownItem,
+                        idx < PAYMENT_MODES.length - 1 && styles.dropdownItemBorder,
+                        selected && styles.dropdownItemSelected,
+                      ]}
+                    >
+                      <View style={styles.dropdownItemLeft}>
+                        <AppIcon
+                          name={`${m.icon}-outline`}
+                          size={17}
+                          color={selected ? '#1D4ED8' : '#64748B'}
+                        />
+                        <Text
+                          style={[
+                            styles.dropdownItemText,
+                            selected && styles.dropdownItemTextSelected,
+                          ]}
+                        >
+                          {m.label}
+                        </Text>
+                      </View>
+                      {selected && <AppIcon name="checkmark" size={17} color="#1D4ED8" />}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
+
       {/* Date Picker Modal */}
       {isCalendarOpen && (
         <CalendarPickerModal
@@ -464,39 +718,92 @@ const styles = StyleSheet.create({
   container: { padding: 16, gap: 14, maxWidth: 960, width: '100%', alignSelf: 'center' },
 
   siteBoxContainer: {
-    height: 42,
+    height: 44,
     backgroundColor: '#F8FAFC',
     borderWidth: 1.5,
     borderColor: '#CBD5E1',
     borderRadius: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
+    paddingHorizontal: 11,
     position: 'relative',
     width: '100%',
     overflow: 'hidden',
+    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
+  },
+  siteBoxContainerActive: {
+    borderColor: '#2563EB',
+    backgroundColor: '#FFFFFF',
   },
   siteBoxText: {
     flex: 1,
     flexShrink: 1,
     minWidth: 0,
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: '600',
     color: '#0F172A',
-    marginHorizontal: 6,
+    marginHorizontal: 8,
   },
-  pickerOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    opacity: 0,
-    width: '100%',
-    height: '100%',
-    maxWidth: '100%',
-    zIndex: 10,
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.14)',
+  },
+  floatingDropdownCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.15,
+    shadowRadius: 18,
+    elevation: 10,
+  },
+  dropdownScroll: {
+    maxHeight: 236,
+  },
+  dropdownEmptyText: {
+    padding: 14,
+    fontSize: 13,
+    color: '#64748B',
+    textAlign: 'center',
+  },
+  dropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 10,
     ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
+  },
+  dropdownItemBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  dropdownItemSelected: {
+    backgroundColor: '#EFF6FF',
+  },
+  dropdownItemLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+    minWidth: 0,
+  },
+  dropdownItemText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  dropdownItemTextSelected: {
+    color: '#1D4ED8',
+  },
+  dropdownItemSub: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 2,
   },
 
   inlineFormCard: {

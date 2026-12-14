@@ -15,7 +15,7 @@ import { Card } from '../../components/common/Card';
 import { EmptyState } from '../../components/common/EmptyState';
 import { CalendarPickerModal } from '../../components/common/CalendarPickerModal';
 import { Snapshot, Row } from '../../types';
-import { money, extractPaymentNarration } from '../../finance';
+import { money, extractPaymentNarration, formatReadableNarration } from '../../finance';
 import { entryLabels, today } from '../../forms';
 
 export type LedgerSection = 'PASSBOOK' | 'LABOUR' | 'MATERIAL' | 'PAYMENTS' | 'EXPENSE';
@@ -140,7 +140,7 @@ function CleanEntryList({
 
             <View style={styles.narrationRow}>
               <View style={styles.narrationBox}>
-                <Text style={styles.narrationText} numberOfLines={2}>
+                <Text style={styles.narrationText} numberOfLines={4}>
                   {item.narration}
                 </Text>
               </View>
@@ -241,7 +241,7 @@ export function AccountLedgerPage({
         const siteName = siteMap.get(e.site_id) || 'Work Site';
         const wName = e.worker_id ? workerMap.get(e.worker_id)?.name : null;
         const person = wName || e.party || '';
-        const narration = extractPaymentNarration(e.description, entryLabels[e.kind] || e.kind);
+        const narration = formatReadableNarration(e.description, entryLabels[e.kind] || e.kind);
         const cleanRef = e.reference ? String(e.reference).replace(/\[doc:[^\]]+\]/g, '').trim() : '';
 
         return {
@@ -438,7 +438,7 @@ export function AccountLedgerPage({
       .map((e) => {
         const amt = Number(e.amount || 0);
         const siteName = siteMap.get(e.site_id) || 'Work Site';
-        const narration = extractPaymentNarration(
+        const narration = formatReadableNarration(
           e.description,
           e.__isBill ? 'Material Bill' : 'Bill Payment'
         );

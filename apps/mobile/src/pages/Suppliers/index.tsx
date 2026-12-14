@@ -227,12 +227,8 @@ export function SuppliersPage({
               <AppIcon name="storefront-outline" size={34} color="#CBD5E1" />
               <Text style={styles.emptyTitle}>No suppliers or agents yet</Text>
               <Text style={styles.emptySub}>
-                Add dukandaars or brokers to track +/- payments & commission
+                Tap "Add Supplier" above to add dukandaars or brokers and track +/- payments & commission
               </Text>
-              <Pressable onPress={onOpenNewSupplier} style={styles.emptyBtn}>
-                <AppIcon name="add" size={16} color="#FFFFFF" />
-                <Text style={styles.emptyBtnText}>Add First Supplier</Text>
-              </Pressable>
             </View>
           ) : (
             <View style={styles.listCard}>

@@ -14,7 +14,6 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { WorkerDefaultAvatar } from '../../components/icons/WorkerDefaultAvatar';
-import { Picker } from '@react-native-picker/picker';
 import { Snapshot, Row } from '../../types';
 import { today } from '../../forms';
 import { useLanguage } from '../../i18n';
@@ -133,6 +132,57 @@ export function BulkAttendancePage({
   const [openStatusWorkerId, setOpenStatusWorkerId] = useState<string | null>(null);
   const [statusMenuAnchor, setStatusMenuAnchor] = useState<AnchorRect | null>(null);
   const statusTriggerRefs = useRef<Record<string, View | null>>({});
+
+  // Anchored site dropdown state
+  const [siteMenuOpen, setSiteMenuOpen] = useState(false);
+  const [siteMenuAnchor, setSiteMenuAnchor] = useState<AnchorRect | null>(null);
+  const siteTriggerRef = useRef<View | null>(null);
+
+  const openSiteMenu = () => {
+    if (siteMenuOpen) {
+      setSiteMenuOpen(false);
+      return;
+    }
+    const node = siteTriggerRef.current;
+    if (node && typeof node.measureInWindow === 'function') {
+      node.measureInWindow((x, y, width, height) => {
+        if (width > 0) {
+          setSiteMenuAnchor({ x, y, width, height });
+        } else {
+          setSiteMenuAnchor({
+            x: 16,
+            y: 120,
+            width: Math.min(windowWidth - 32, 600),
+            height: 50,
+          });
+        }
+        setSiteMenuOpen(true);
+      });
+    } else {
+      setSiteMenuAnchor({
+        x: 16,
+        y: 120,
+        width: Math.min(windowWidth - 32, 600),
+        height: 50,
+      });
+      setSiteMenuOpen(true);
+    }
+  };
+
+  const siteMenuPositionStyle = useMemo(() => {
+    if (!siteMenuAnchor) return {};
+    const maxMenuH = 240;
+    const menuWidth = Math.min(windowWidth - 16, Math.max(siteMenuAnchor.width, 220));
+    const spaceBelow = windowHeight - (siteMenuAnchor.y + siteMenuAnchor.height);
+    const left = Math.max(8, Math.min(siteMenuAnchor.x, windowWidth - menuWidth - 8));
+    return {
+      position: 'absolute' as const,
+      top: siteMenuAnchor.y + siteMenuAnchor.height + 6,
+      left,
+      width: menuWidth,
+      maxHeight: Math.min(maxMenuH, Math.max(120, spaceBelow - 16)),
+    };
+  }, [siteMenuAnchor, windowWidth, windowHeight]);
 
   // Preserve existing overtime/notes when updating an already-marked worker
   const [overtimeMinutes, setOvertimeMinutes] = useState<Record<string, number>>({});
@@ -563,30 +613,26 @@ export function BulkAttendancePage({
 
       {/* 2. BODY CONTENT */}
       <View style={styles.sheetContainer}>
-        {/* WORK SITE DROPDOWN (Native Picker with Scrollbar inside, NO POPUP) */}
-        <View style={styles.selectorInputBox}>
-          <Ionicons name="business" size={20} color="#2563EB" />
-          <Text style={styles.selectorInputText} numberOfLines={1}>
-            {currentSite?.name || 'Select Work Site'}
-          </Text>
-          <Ionicons name="chevron-down" size={18} color="#64748B" />
-
-          {/* Universal Native Picker with built-in scroll bar on click */}
-          <Picker
-            mode="dropdown"
-            selectedValue={selectedSiteId}
-            onValueChange={(val: any) => setSelectedSiteId(String(val))}
-            style={styles.nativeHiddenPicker}
-            dropdownIconColor="transparent"
+        {/* WORK SITE DROPDOWN (BHIM-style Floating Card) */}
+        <View ref={siteTriggerRef} collapsable={false}>
+          <Pressable
+            onPress={openSiteMenu}
+            style={({ pressed }) => [
+              styles.selectorInputBox,
+              siteMenuOpen && styles.selectorInputBoxActive,
+              pressed && { opacity: 0.9 },
+            ]}
           >
-            {data.sites.map((s) => (
-              <Picker.Item
-                key={s.id}
-                label={`🏢 ${s.name}${s.location ? ` (${s.location})` : ''}`}
-                value={s.id}
-              />
-            ))}
-          </Picker>
+            <Ionicons name="business-outline" size={20} color="#2563EB" />
+            <Text style={styles.selectorInputText} numberOfLines={1}>
+              {currentSite?.name || 'Select Work Site'}
+            </Text>
+            <Ionicons
+              name={siteMenuOpen ? 'chevron-up' : 'chevron-down'}
+              size={18}
+              color="#64748B"
+            />
+          </Pressable>
         </View>
 
         {/* DATE SELECTOR */}
@@ -931,6 +977,78 @@ export function BulkAttendancePage({
         </View>
       </Modal>
 
+      {/* WORK SITE FLOATING DROPDOWN MODAL */}
+      <Modal
+        transparent
+        visible={siteMenuOpen}
+        animationType="none"
+        onRequestClose={() => setSiteMenuOpen(false)}
+      >
+        <View style={styles.siteModalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setSiteMenuOpen(false)}
+          />
+          <View style={[styles.siteDropdownCard, siteMenuPositionStyle]}>
+            {data.sites.length === 0 ? (
+              <Text style={styles.siteDropdownEmptyText}>
+                No sites available. Create a site first.
+              </Text>
+            ) : (
+              <ScrollView
+                style={styles.siteDropdownScroll}
+                nestedScrollEnabled
+                keyboardShouldPersistTaps="handled"
+              >
+                {data.sites.map((s, idx) => {
+                  const selected = s.id === selectedSiteId;
+                  const subtitle = s.address || s.location;
+                  return (
+                    <Pressable
+                      key={s.id}
+                      onPress={() => {
+                        setSelectedSiteId(String(s.id));
+                        setSiteMenuOpen(false);
+                      }}
+                      style={[
+                        styles.siteDropdownItem,
+                        idx < data.sites.length - 1 && styles.siteDropdownItemBorder,
+                        selected && styles.siteDropdownItemSelected,
+                      ]}
+                    >
+                      <View style={styles.siteDropdownItemLeft}>
+                        <Ionicons
+                          name="business-outline"
+                          size={18}
+                          color={selected ? '#1D4ED8' : '#64748B'}
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            style={[
+                              styles.siteDropdownItemText,
+                              selected && styles.siteDropdownItemTextSelected,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {s.name}
+                          </Text>
+                          {subtitle ? (
+                            <Text style={styles.siteDropdownItemSub} numberOfLines={1}>
+                              {subtitle}
+                            </Text>
+                          ) : null}
+                        </View>
+                      </View>
+                      {selected && <Ionicons name="checkmark" size={18} color="#1D4ED8" />}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
+
       {/* CALENDAR PICKER MODAL */}
       <CalendarPickerModal
         visible={isCalendarOpen}
@@ -1003,6 +1121,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     marginBottom: 10,
     position: 'relative',
+    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
+  },
+  selectorInputBoxActive: {
+    borderColor: '#2563EB',
+    backgroundColor: '#FFFFFF',
   },
   selectorInputText: {
     flex: 1,
@@ -1011,17 +1134,66 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#1E293B',
   },
-  nativeHiddenPicker: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    opacity: 0,
-    width: '100%',
-    height: '100%',
-    zIndex: 10,
+  siteModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.14)',
+  },
+  siteDropdownCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.15,
+    shadowRadius: 18,
+    elevation: 10,
+  },
+  siteDropdownScroll: {
+    maxHeight: 236,
+  },
+  siteDropdownEmptyText: {
+    padding: 14,
+    fontSize: 13,
+    color: '#64748B',
+    textAlign: 'center',
+  },
+  siteDropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 10,
     ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
+  },
+  siteDropdownItemBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  siteDropdownItemSelected: {
+    backgroundColor: '#EFF6FF',
+  },
+  siteDropdownItemLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+    minWidth: 0,
+  },
+  siteDropdownItemText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  siteDropdownItemTextSelected: {
+    color: '#1D4ED8',
+  },
+  siteDropdownItemSub: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 2,
   },
 
   /* Filter Tabs Bar */
