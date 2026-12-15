@@ -9,6 +9,16 @@ export interface LocationSuggestion {
   lng: number;
 }
 
+function getGeoHeaders(): Record<string, string> {
+  if (Platform.OS === 'web') {
+    return { Accept: 'application/json' };
+  }
+  return {
+    Accept: 'application/json',
+    'User-Agent': 'ThekaBookApp/1.0 (contact@thekabook.in)',
+  };
+}
+
 function formatPhotonFeature(feature: any, idx: number): LocationSuggestion | null {
   const props = feature?.properties || {};
   const coords = feature?.geometry?.coordinates;
@@ -22,14 +32,17 @@ function formatPhotonFeature(feature: any, idx: number): LocationSuggestion | nu
     props.name,
     props.street,
     props.district || props.suburb,
-    props.city || props.town || props.village,
+    props.city || props.town || props.village || props.county,
     props.state,
   ]
     .map((p) => (p ? String(p).trim() : ''))
     .filter(Boolean);
 
   const uniqueParts = Array.from(new Set(parts));
-  const label = uniqueParts.slice(0, 3).join(', ') || `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+  const label =
+    uniqueParts.slice(0, 3).join(', ') ||
+    props.country ||
+    `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
   const sublabel = [props.city || props.county, props.state, props.postcode]
     .filter(Boolean)
     .join(', ');
@@ -47,15 +60,62 @@ export async function searchLocations(query: string): Promise<LocationSuggestion
   const clean = query.trim();
   if (clean.length < 3) return [];
 
+  const headers = getGeoHeaders();
+
+  // 1. Primary: Komoot Photon API
   try {
     const res = await fetch(
-      `https://photon.komoot.io/api/?q=${encodeURIComponent(clean)}&limit=5&lat=22.9734&lon=78.6569`
+      `https://photon.komoot.io/api/?q=${encodeURIComponent(clean)}&limit=5&lat=22.9734&lon=78.6569`,
+      { headers }
+    );
+    if (res.ok) {
+      const data = await res.json();
+      const features = Array.isArray(data?.features) ? data.features : [];
+      const mapped = features
+        .map((f: any, i: number) => formatPhotonFeature(f, i))
+        .filter((item: LocationSuggestion | null): item is LocationSuggestion => Boolean(item));
+      if (mapped.length > 0) return mapped;
+    }
+  } catch {
+    // Fall through to Nominatim fallback
+  }
+
+  // 2. Fallback: OpenStreetMap Nominatim Search (for mobile networks where Photon fails)
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&countrycodes=in&q=${encodeURIComponent(clean)}`,
+      { headers }
     );
     if (!res.ok) return [];
-    const data = await res.json();
-    const features = Array.isArray(data?.features) ? data.features : [];
-    return features
-      .map((f: any, i: number) => formatPhotonFeature(f, i))
+    const list = await res.json();
+    if (!Array.isArray(list)) return [];
+    return list
+      .map((item: any, idx: number): LocationSuggestion | null => {
+        const lat = Number(item?.lat);
+        const lng = Number(item?.lon);
+        if (isNaN(lat) || isNaN(lng)) return null;
+        const addr = item?.address || {};
+        const primaryParts = [
+          item?.name || addr.road || addr.neighbourhood || addr.suburb,
+          addr.city || addr.town || addr.village || addr.state_district,
+          addr.state,
+        ].filter(Boolean);
+        const uniquePrimary = Array.from(new Set(primaryParts));
+        const label =
+          uniquePrimary.slice(0, 3).join(', ') ||
+          String(item?.display_name || '').split(',').slice(0, 3).join(',').trim() ||
+          `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+        const sublabel = [addr.city || addr.state_district, addr.state, addr.postcode]
+          .filter(Boolean)
+          .join(', ');
+        return {
+          id: `nom_${item?.place_id || idx}_${lat.toFixed(5)}_${lng.toFixed(5)}`,
+          label,
+          sublabel,
+          lat,
+          lng,
+        };
+      })
       .filter((item: LocationSuggestion | null): item is LocationSuggestion => Boolean(item));
   } catch {
     return [];
@@ -63,24 +123,47 @@ export async function searchLocations(query: string): Promise<LocationSuggestion
 }
 
 export async function reverseGeocode(lat: number, lng: number): Promise<string> {
+  const headers = getGeoHeaders();
+
+  // 1. Primary: OpenStreetMap Nominatim Reverse (with User-Agent on native)
   try {
     const res = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}`
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}`,
+      { headers }
     );
-    if (!res.ok) return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-    const data = await res.json();
-    const addr = data?.address || {};
-    const parts = [
-      addr.road || addr.neighbourhood || addr.suburb,
-      addr.city || addr.town || addr.village || addr.state_district,
-      addr.state,
-    ].filter(Boolean);
-    return parts.length > 0
-      ? Array.from(new Set(parts)).join(', ')
-      : data?.display_name || `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    if (res.ok) {
+      const data = await res.json();
+      const addr = data?.address || {};
+      const parts = [
+        addr.road || addr.neighbourhood || addr.suburb,
+        addr.city || addr.town || addr.village || addr.state_district,
+        addr.state,
+      ].filter(Boolean);
+      const resolved =
+        parts.length > 0 ? Array.from(new Set(parts)).join(', ') : data?.display_name;
+      if (resolved) return resolved;
+    }
   } catch {
-    return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    // Fall through to Photon reverse fallback
   }
+
+  // 2. Fallback: Komoot Photon Reverse
+  try {
+    const res = await fetch(
+      `https://photon.komoot.io/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}`,
+      { headers }
+    );
+    if (res.ok) {
+      const data = await res.json();
+      const first = Array.isArray(data?.features) ? data.features[0] : null;
+      const formatted = first ? formatPhotonFeature(first, 0) : null;
+      if (formatted?.label) return formatted.label;
+    }
+  } catch {
+    // Fall back to coordinates string
+  }
+
+  return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
 }
 
 export function getGoogleMapsUrl(

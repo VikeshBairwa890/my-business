@@ -207,7 +207,7 @@ export function ReceivePaymentPage({
     const valid = (data.entries || []).filter(
       (e) => e.kind === 'RECEIPT' && !e.voided_at && !e.voidedAt
     );
-    return sortEntriesNewestFirst(valid).slice(0, 10);
+    return sortEntriesNewestFirst(valid).slice(0, 5);
   }, [data.entries]);
 
   const handleSavePayment = async () => {
@@ -460,11 +460,8 @@ export function ReceivePaymentPage({
                 </View>
                 <View>
                   <Text style={styles.recentTitle}>Recent Received Payments</Text>
-                  <Text style={styles.recentSubtitle}>Latest 10 client receipts</Text>
+                  <Text style={styles.recentSubtitle}>Latest 5 client receipts</Text>
                 </View>
-              </View>
-              <View style={styles.recentCountBadge}>
-                <Text style={styles.recentCountText}>Top {recentReceipts.length}</Text>
               </View>
             </View>
 
@@ -487,38 +484,52 @@ export function ReceivePaymentPage({
                     'Client Payment Received'
                   );
                   const modeVisual = getPaymentModeVisual(entry.mode);
-                  const dateLabel = String(entry.date || '').slice(0, 10);
+                  const rawDateStr = String(entry.date || '').slice(0, 10);
+                  let dateLabel = rawDateStr;
+                  if (/^\d{4}-\d{2}-\d{2}$/.test(rawDateStr)) {
+                    const [dy, dm, dd] = rawDateStr.split('-').map(Number);
+                    dateLabel = new Date(dy, dm - 1, dd).toLocaleDateString('en-GB', {
+                      day: '2-digit',
+                      month: 'short',
+                      year: 'numeric',
+                    });
+                  }
 
                   return (
-                    <View key={entry.id} style={styles.recentItemRow}>
-                      <View style={styles.recentItemLeft}>
-                        <View style={styles.recentItemIcon}>
-                          <AppIcon name="arrow-down-circle" size={16} color="#16A34A" />
-                        </View>
-                        <View style={{ flex: 1, minWidth: 0 }}>
+                    <View key={entry.id} style={styles.recentItemCard}>
+                      <View style={styles.recentTopRow}>
+                        <View style={styles.recentTopLeft}>
                           <Text style={styles.recentItemName} numberOfLines={1}>
-                            {sName}
+                            {partyName}
+                            <Text style={styles.recentItemSite}> · {sName}</Text>
                           </Text>
-                          <Text style={styles.recentItemSub} numberOfLines={1}>
-                            {partyName} · {narration}
-                          </Text>
-                          <Text style={styles.recentItemDate}>{dateLabel}</Text>
+                          <View style={styles.recentDatePill}>
+                            <Text style={styles.recentItemDate}>{dateLabel}</Text>
+                          </View>
+                        </View>
+
+                        <View style={styles.recentItemRight}>
+                          <Text style={styles.recentItemAmount}>+{money(entry.amount)}</Text>
+                          <View
+                            style={[
+                              styles.modeBadge,
+                              { backgroundColor: modeVisual.bg, borderColor: modeVisual.border },
+                            ]}
+                          >
+                            <Text style={[styles.modeBadgeText, { color: modeVisual.color }]}>
+                              {modeVisual.label}
+                            </Text>
+                          </View>
                         </View>
                       </View>
 
-                      <View style={styles.recentItemRight}>
-                        <Text style={styles.recentItemAmount}>+{money(entry.amount)}</Text>
-                        <View
-                          style={[
-                            styles.modeBadge,
-                            { backgroundColor: modeVisual.bg, borderColor: modeVisual.border },
-                          ]}
-                        >
-                          <Text style={[styles.modeBadgeText, { color: modeVisual.color }]}>
-                            {modeVisual.label}
+                      {narration ? (
+                        <View style={styles.recentNarrationBox}>
+                          <Text style={styles.recentNarrationText} numberOfLines={2}>
+                            {narration}
                           </Text>
                         </View>
-                      </View>
+                      ) : null}
                     </View>
                   );
                 })}
@@ -945,39 +956,53 @@ const styles = StyleSheet.create({
   },
   emptyStateTitle: { fontSize: 13, fontWeight: '700', color: '#475569' },
   emptyStateSubtitle: { fontSize: 11, color: '#94A3B8' },
-  recentList: { gap: 8 },
-  recentItemRow: {
+  recentList: { gap: 5 },
+  recentItemCard: {
+    paddingVertical: 6,
+    paddingHorizontal: 9,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 4,
+  },
+  recentTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    backgroundColor: '#F8FAFC',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    gap: 10,
+    gap: 8,
   },
-  recentItemLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
+  recentTopLeft: {
     flex: 1,
     minWidth: 0,
+    gap: 2,
+    alignItems: 'flex-start',
   },
-  recentItemIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    backgroundColor: '#DCFCE7',
-    alignItems: 'center',
-    justifyContent: 'center',
+  recentItemName: { fontSize: 12, fontWeight: '700', color: '#0F172A' },
+  recentItemSite: { fontSize: 11, fontWeight: '500', color: '#64748B' },
+  recentDatePill: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 4,
   },
-  recentItemName: { fontSize: 13, fontWeight: '700', color: '#0F172A' },
-  recentItemSub: { fontSize: 11, color: '#64748B', fontWeight: '500', marginTop: 1 },
-  recentItemDate: { fontSize: 11, color: '#94A3B8', marginTop: 2 },
-  recentItemRight: { alignItems: 'flex-end', gap: 4, flexShrink: 0 },
-  recentItemAmount: { fontSize: 14, fontWeight: '800', color: '#16A34A' },
-  modeBadge: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6, borderWidth: 1 },
-  modeBadgeText: { fontSize: 10, fontWeight: '700' },
+  recentItemDate: { fontSize: 9.5, fontWeight: '600', color: '#475569' },
+  recentNarrationBox: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 5,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderWidth: 1,
+    borderColor: '#F1F5F9',
+  },
+  recentNarrationText: {
+    fontSize: 10.5,
+    color: '#334155',
+    fontWeight: '500',
+    lineHeight: 14,
+  },
+  recentItemRight: { alignItems: 'flex-end', gap: 2, flexShrink: 0 },
+  recentItemAmount: { fontSize: 12.5, fontWeight: '800', color: '#16A34A' },
+  modeBadge: { paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4, borderWidth: 1 },
+  modeBadgeText: { fontSize: 9, fontWeight: '700' },
 });

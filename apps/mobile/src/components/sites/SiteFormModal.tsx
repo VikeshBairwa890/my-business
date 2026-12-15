@@ -442,7 +442,30 @@ export function SiteFormModal({
     setGeoLng(String(lng));
     setShowLocationDropdown(false);
     try {
-      const readableAddress = await reverseGeocode(lat, lng);
+      let readableAddress = '';
+      if (Platform.OS !== 'web') {
+        try {
+          const nativeGeo = await Location.reverseGeocodeAsync({ latitude: lat, longitude: lng });
+          const first = nativeGeo?.[0];
+          if (first) {
+            const parts = [
+              first.name && !/^\d+$/.test(first.name) ? first.name : '',
+              first.street,
+              first.district || first.subregion,
+              first.city,
+              first.region,
+            ]
+              .map((p) => (p ? String(p).trim() : ''))
+              .filter(Boolean);
+            readableAddress = Array.from(new Set(parts)).slice(0, 3).join(', ');
+          }
+        } catch {
+          // Fall back to HTTP reverseGeocode below
+        }
+      }
+      if (!readableAddress) {
+        readableAddress = await reverseGeocode(lat, lng);
+      }
       suppressAddressRef.current = readableAddress;
       setSearchingLocation(false);
       setAddress(readableAddress);

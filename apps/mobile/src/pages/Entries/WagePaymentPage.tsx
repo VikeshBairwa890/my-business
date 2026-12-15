@@ -234,7 +234,7 @@ export function WagePaymentPage({
       if (e.kind === 'WAGE_PAYMENT') return true;
       return e.kind === 'EXPENSE' && Boolean(e.worker_id || e.workerId);
     });
-    return sortEntriesNewestFirst(valid).slice(0, 10);
+    return sortEntriesNewestFirst(valid).slice(0, 5);
   }, [data.entries]);
 
   const handleSavePayment = async () => {
@@ -570,11 +570,8 @@ export function WagePaymentPage({
                 </View>
                 <View>
                   <Text style={styles.recentTitle}>Recent Wage Payments</Text>
-                  <Text style={styles.recentSubtitle}>Latest 10 wage entries</Text>
+                  <Text style={styles.recentSubtitle}>Latest 5 wage entries</Text>
                 </View>
-              </View>
-              <View style={styles.recentCountBadge}>
-                <Text style={styles.recentCountText}>Top {recentWagePayments.length}</Text>
               </View>
             </View>
 
@@ -603,61 +600,58 @@ export function WagePaymentPage({
                     isExp ? 'Worker Expense' : 'Labour Wage Payment'
                   );
                   const modeVisual = getPaymentModeVisual(entry.mode);
-                  const dateLabel = String(entry.date || '').slice(0, 10);
+                  const rawDate = String(entry.date || '').slice(0, 10);
+                  const [y, m, d] = rawDate.split('-');
+                  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+                  const dateLabel = y && m && d ? `${d} ${months[Number(m) - 1] || m} ${y}` : rawDate;
 
                   return (
-                    <View key={entry.id} style={styles.recentItemRow}>
-                      <View style={styles.recentItemLeft}>
-                        <View
-                          style={[
-                            styles.recentItemIcon,
-                            isExp && { backgroundColor: '#FEF3C7' },
-                          ]}
-                        >
-                          <AppIcon
-                            name={isExp ? 'receipt-outline' : 'person-outline'}
-                            size={15}
-                            color={isExp ? '#B45309' : '#16A34A'}
-                          />
-                        </View>
-                        <View style={{ flex: 1, minWidth: 0 }}>
+                    <View key={entry.id} style={styles.recentItemCard}>
+                      <View style={styles.recentTopRow}>
+                        <View style={styles.recentTopLeft}>
                           <Text style={styles.recentItemName} numberOfLines={1}>
                             {wName}
+                            <Text style={styles.recentItemSite}> · {sName}</Text>
                           </Text>
-                          <Text style={styles.recentItemSub} numberOfLines={1}>
-                            {sName} · {narration}
+                          <View style={styles.recentDatePill}>
+                            <Text style={styles.recentItemDate}>{dateLabel}</Text>
+                          </View>
+                        </View>
+
+                        <View style={styles.recentItemRight}>
+                          <Text
+                            style={[
+                              styles.recentItemAmount,
+                              isExp && { color: '#B45309' },
+                            ]}
+                          >
+                            {isExp ? `+${money(entry.amount)}` : money(entry.amount)}
                           </Text>
-                          <Text style={styles.recentItemDate}>{dateLabel}</Text>
+                          <View
+                            style={[
+                              styles.modeBadge,
+                              isExp
+                                ? { backgroundColor: '#FEF3C7', borderColor: '#FDE68A' }
+                                : { backgroundColor: modeVisual.bg, borderColor: modeVisual.border },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.modeBadgeText,
+                                { color: isExp ? '#B45309' : modeVisual.color },
+                              ]}
+                            >
+                              {isExp ? 'Kiraya / Exp' : modeVisual.label}
+                            </Text>
+                          </View>
                         </View>
                       </View>
 
-                      <View style={styles.recentItemRight}>
-                        <Text
-                          style={[
-                            styles.recentItemAmount,
-                            isExp && { color: '#B45309' },
-                          ]}
-                        >
-                          {isExp ? `+${money(entry.amount)}` : money(entry.amount)}
-                        </Text>
-                        <View
-                          style={[
-                            styles.modeBadge,
-                            isExp
-                              ? { backgroundColor: '#FEF3C7', borderColor: '#FDE68A' }
-                              : { backgroundColor: modeVisual.bg, borderColor: modeVisual.border },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.modeBadgeText,
-                              { color: isExp ? '#B45309' : modeVisual.color },
-                            ]}
-                          >
-                            {isExp ? 'Kiraya / Exp' : modeVisual.label}
-                          </Text>
+                      {Boolean(narration) && (
+                        <View style={styles.recentNarrationBox}>
+                          <Text style={styles.recentNarrationText}>{narration}</Text>
                         </View>
-                      </View>
+                      )}
                     </View>
                   );
                 })}
@@ -1282,68 +1276,83 @@ const styles = StyleSheet.create({
     color: '#94A3B8',
   },
   recentList: {
-    gap: 8,
+    gap: 5,
   },
-  recentItemRow: {
+  recentItemCard: {
+    paddingVertical: 6,
+    paddingHorizontal: 9,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 4,
+  },
+  recentTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    backgroundColor: '#F8FAFC',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    gap: 10,
+    gap: 8,
   },
-  recentItemLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
+  recentTopLeft: {
     flex: 1,
     minWidth: 0,
-  },
-  recentItemIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    backgroundColor: '#DCFCE7',
-    alignItems: 'center',
-    justifyContent: 'center',
+    gap: 2,
   },
   recentItemName: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
     color: '#0F172A',
   },
-  recentItemSub: {
+  recentItemSite: {
     fontSize: 11,
-    color: '#64748B',
     fontWeight: '500',
-    marginTop: 1,
+    color: '#64748B',
+  },
+  recentDatePill: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 4,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
   },
   recentItemDate: {
-    fontSize: 11,
-    color: '#94A3B8',
-    marginTop: 2,
+    fontSize: 9.5,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  recentNarrationBox: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 5,
+    borderWidth: 1,
+    borderColor: '#F1F5F9',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  recentNarrationText: {
+    fontSize: 10.5,
+    color: '#334155',
+    lineHeight: 14,
   },
   recentItemRight: {
     alignItems: 'flex-end',
-    gap: 4,
+    gap: 2,
+    flexShrink: 0,
   },
   recentItemAmount: {
-    fontSize: 14,
+    fontSize: 12.5,
     fontWeight: '800',
     color: '#0F172A',
   },
   modeBadge: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 6,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 4,
     borderWidth: 1,
   },
   modeBadgeText: {
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '700',
   },
 });

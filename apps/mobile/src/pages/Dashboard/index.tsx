@@ -622,9 +622,9 @@ export function DashboardPage({
               runningSites.map((site: any) => {
                 const sum = data ? siteSummary(site, data.attendance || [], data.entries || []) : null;
                 const contractVal = sum?.contract ?? Number(site.contract_amount || 0);
-                const spentVal = sum?.cost ?? 0;
+                const receivedVal = sum?.received ?? 0;
                 const progressPercent = contractVal > 0
-                  ? Math.min(100, Math.round((spentVal / contractVal) * 100))
+                  ? Math.min(100, Math.round((receivedVal / contractVal) * 100))
                   : 0;
 
                 const workersCount = new Set(
@@ -681,7 +681,7 @@ export function DashboardPage({
                     {/* Bottom: Progress % • Workers + Pending Amount */}
                     <View style={styles.siteBottomRow}>
                       <Text style={styles.siteProgressMeta}>
-                        {progressPercent}% completed • {workersCount} workers
+                        {progressPercent}% payment received • {workersCount} workers
                       </Text>
                       <Text style={styles.sitePendingAmount}>
                         {money(pendingBalance)} pending
