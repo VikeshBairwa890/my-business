@@ -944,83 +944,89 @@ export function MaterialBillPage({
                 </View>
 
                 <View style={styles.invoiceTableCard}>
-                  <View style={styles.invoiceTableHeadRow}>
-                    <Text style={[styles.invoiceTableHeadText, { flex: 1.35 }]}>Item *</Text>
-                    <Text style={[styles.invoiceTableHeadText, { flex: 0.78 }]}>Rate</Text>
-                    <Text style={[styles.invoiceTableHeadText, { flex: 0.65 }]}>Qty</Text>
-                    <Text style={[styles.invoiceTableHeadText, { flex: 1.25 }]}>Unit</Text>
-                    <Text style={[styles.invoiceTableHeadText, { flex: 1.15 }]}>Amt *</Text>
-                  </View>
-
-                  <View style={styles.invoiceSingleRow}>
-                    <View style={[styles.invoiceMetricBox, { flex: 1.35 }]}>
+                  {/* Row 1: Full-width Item Name */}
+                  <View style={{ gap: 2 }}>
+                    <Text style={styles.invoiceTableHeadText}>Item Name *</Text>
+                    <View style={[styles.invoiceMetricBox, { height: 32, paddingHorizontal: 8 }]}>
                       <TextInput
                         ref={draftNameInputRef}
                         value={draftItem.description}
                         onChangeText={(v) => updateDraftItem({ description: v })}
                         onFocus={() => scrollInputIntoView(210)}
-                        placeholder="Item"
+                        placeholder="e.g. Cement, Saria, Bricks"
                         placeholderTextColor="#94A3B8"
-                        style={[styles.invoiceRowInput, isNarrow && { fontSize: 10.5 }]}
+                        style={[styles.invoiceRowInput, { fontSize: 12.5 }]}
                       />
                     </View>
+                  </View>
 
-                    <View style={[styles.invoiceMetricBox, { flex: 0.78 }]}>
-                      <TextInput
-                        value={draftItem.rate}
-                        onChangeText={(v) => updateDraftItem({ rate: sanitizeAmountInput(v) })}
-                        placeholder="380"
-                        keyboardType="decimal-pad"
-                        placeholderTextColor="#94A3B8"
-                        style={[styles.invoiceRowInput, isNarrow && { fontSize: 10.5 }]}
-                      />
+                  {/* Row 2: Rate, Qty, Unit, Amount */}
+                  <View style={{ gap: 2 }}>
+                    <View style={styles.invoiceTableHeadRow}>
+                      <Text style={[styles.invoiceTableHeadText, { flex: 0.95 }]}>Rate (₹)</Text>
+                      <Text style={[styles.invoiceTableHeadText, { flex: 0.75 }]}>Qty</Text>
+                      <Text style={[styles.invoiceTableHeadText, { flex: 1.05 }]}>Unit</Text>
+                      <Text style={[styles.invoiceTableHeadText, { flex: 1.25 }]}>Amount (₹) *</Text>
                     </View>
 
-                    <View style={[styles.invoiceMetricBox, { flex: 0.65 }]}>
-                      <TextInput
-                        value={draftItem.qty}
-                        onChangeText={(v) => updateDraftItem({ qty: sanitizeAmountInput(v) })}
-                        placeholder="50"
-                        keyboardType="decimal-pad"
-                        placeholderTextColor="#94A3B8"
-                        style={[styles.invoiceRowInput, isNarrow && { fontSize: 10.5 }]}
-                      />
-                    </View>
+                    <View style={styles.invoiceSingleRow}>
+                      <View style={[styles.invoiceMetricBox, { flex: 0.95, height: 32 }]}>
+                        <TextInput
+                          value={draftItem.rate}
+                          onChangeText={(v) => updateDraftItem({ rate: sanitizeAmountInput(v) })}
+                          placeholder="380"
+                          keyboardType="decimal-pad"
+                          placeholderTextColor="#94A3B8"
+                          style={[styles.invoiceRowInput, { fontSize: 12 }]}
+                        />
+                      </View>
 
-                    <View
-                      ref={unitTriggerRef}
-                      collapsable={false}
-                      style={{ flex: 1.25, minWidth: 0 }}
-                    >
-                      <Pressable
-                        onPress={() => openMenu('UNIT', unitTriggerRef)}
-                        style={styles.invoiceUnitBtn}
+                      <View style={[styles.invoiceMetricBox, { flex: 0.75, height: 32 }]}>
+                        <TextInput
+                          value={draftItem.qty}
+                          onChangeText={(v) => updateDraftItem({ qty: sanitizeAmountInput(v) })}
+                          placeholder="50"
+                          keyboardType="decimal-pad"
+                          placeholderTextColor="#94A3B8"
+                          style={[styles.invoiceRowInput, { fontSize: 12 }]}
+                        />
+                      </View>
+
+                      <View
+                        ref={unitTriggerRef}
+                        collapsable={false}
+                        style={{ flex: 1.05, minWidth: 0 }}
                       >
-                        <Text
-                          style={[styles.invoiceUnitText, isNarrow && { fontSize: 10.5 }]}
-                          numberOfLines={1}
+                        <Pressable
+                          onPress={() => openMenu('UNIT', unitTriggerRef)}
+                          style={[styles.invoiceUnitBtn, { height: 32 }]}
                         >
-                          {draftItem.unit || 'Bags'}
-                        </Text>
-                        <AppIcon name="chevron-down" size={8} color="#64748B" />
-                      </Pressable>
-                    </View>
+                          <Text
+                            style={[styles.invoiceUnitText, { fontSize: 11.5 }]}
+                            numberOfLines={1}
+                          >
+                            {draftItem.unit || 'Bags'}
+                          </Text>
+                          <AppIcon name="chevron-down" size={9} color="#64748B" />
+                        </Pressable>
+                      </View>
 
-                    <View style={[styles.invoiceMetricBox, styles.invoiceAmountBox, { flex: 1.15 }]}>
-                      <TextInput
-                        value={draftItem.amount}
-                        onChangeText={(val) =>
-                          updateDraftItem({ amount: sanitizeAmountInput(val) })
-                        }
-                        placeholder="19000"
-                        keyboardType="decimal-pad"
-                        placeholderTextColor="#94A3B8"
-                        style={[
-                          styles.invoiceRowInput,
-                          styles.invoiceAmountInput,
-                          isNarrow && { fontSize: 10.5 },
-                        ]}
-                      />
+                      <View style={[styles.invoiceMetricBox, styles.invoiceAmountBox, { flex: 1.25, height: 32 }]}>
+                        <TextInput
+                          value={draftItem.amount}
+                          onChangeText={(val) =>
+                            updateDraftItem({ amount: sanitizeAmountInput(val) })
+                          }
+                          placeholder="19000"
+                          keyboardType="decimal-pad"
+                          placeholderTextColor="#94A3B8"
+                          style={[
+                            styles.invoiceRowInput,
+                            styles.invoiceAmountInput,
+                            { fontSize: 12.5 },
+                          ]}
+                        />
+                      </View>
                     </View>
                   </View>
                 </View>
@@ -1054,7 +1060,6 @@ export function MaterialBillPage({
                               styles.committedCellName,
                               { flex: 1.45 },
                               isNarrow && { fontSize: 10.5 },
-                              isRowEditing && { color: '#1D4ED8' },
                             ]}
                             numberOfLines={1}
                           >
@@ -1164,14 +1169,16 @@ export function MaterialBillPage({
               {/* Notes / Remarks */}
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>Notes / Remarks</Text>
-                <View style={[styles.textInputBox, { height: 36 }]}>
+                <View style={[styles.textInputBox, { height: 64, alignItems: 'flex-start', paddingVertical: 8 }]}>
                   <TextInput
                     value={formNotes}
                     onChangeText={setFormNotes}
                     onFocus={() => scrollInputIntoView(400)}
                     placeholder="e.g. 1st Floor Slab or Challan #12"
                     placeholderTextColor="#94A3B8"
-                    style={[styles.textInput, { height: 34, fontSize: 12.5 }]}
+                    multiline
+                    textAlignVertical="top"
+                    style={[styles.textInput, { height: 48, fontSize: 13 }]}
                   />
                 </View>
               </View>
@@ -1224,8 +1231,9 @@ export function MaterialBillPage({
             </View>
           </Card>
 
-          {/* 2. RECENT MATERIAL BILLS (TOP 10) */}
-          <Card style={styles.recentCard}>
+          {/* 2. RECENT MATERIAL BILLS (TOP 5) - Hidden when editing an existing bill */}
+          {!initialBill?.id && (
+            <Card style={styles.recentCard}>
             <View style={styles.recentHeaderRow}>
               <View style={styles.recentHeaderLeft}>
                 <View style={styles.recentHeaderIcon}>
@@ -1317,7 +1325,8 @@ export function MaterialBillPage({
                 })}
               </View>
             )}
-          </Card>
+            </Card>
+          )}
         </View>
       </ScrollView>
 
