@@ -228,7 +228,7 @@ export function SitesPage({
                     ]}
                     accessibilityLabel="Edit site details"
                   >
-                    <AppIcon name="create-outline" size={14} color="#334155" />
+                    <AppIcon name="pencil" size={13} color="#334155" />
                   </Pressable>
                 </View>
               </View>
@@ -857,36 +857,6 @@ export function SitesPage({
             onChangeText={setSearch}
             placeholder={t('searchSitePlaceholder', 'Search site or client name…')}
           />
-
-          {/* Status Filter Chips */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipsRow}
-          >
-            {['ALL', 'ONGOING', 'UPCOMING', 'PAUSED', 'COMPLETED'].map((status) => {
-              const isSelected = statusFilter === status;
-              return (
-                <Pressable
-                  key={status}
-                  onPress={() => setStatusFilter(status)}
-                  style={[
-                    styles.chip,
-                    isSelected && styles.chipActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.chipText,
-                      isSelected && styles.chipTextActive,
-                    ]}
-                  >
-                    {getStatusChipLabel(status)} ({statusCounts[status] || 0})
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
 
           {/* Sites List in Clean, Informative Cards */}
           {filteredSites.length ? (

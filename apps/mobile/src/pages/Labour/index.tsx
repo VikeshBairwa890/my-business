@@ -250,7 +250,7 @@ export function LabourPage({
                     </View>
                   </View>
 
-                  {/* Right Side: ID Pass, Edit & View Buttons */}
+                  {/* Right Side: ID Pass & View Buttons */}
                   <View style={styles.workerRowRight}>
                     <Pressable
                       onPress={() => setIdCardWorker(w)}
@@ -261,17 +261,6 @@ export function LabourPage({
                       accessibilityLabel={`ID card for ${w.name}`}
                     >
                       <AppIcon name="id-card" size={14} color="#475569" />
-                    </Pressable>
-
-                    <Pressable
-                      onPress={() => onOpenWorkerModal(w)}
-                      style={({ pressed }) => [
-                        styles.editActionBtn,
-                        pressed && styles.viewActionBtnPressed,
-                      ]}
-                      accessibilityLabel={`Edit ${w.name}`}
-                    >
-                      <AppIcon name="create-outline" size={15} color="#475569" />
                     </Pressable>
 
                     <Pressable

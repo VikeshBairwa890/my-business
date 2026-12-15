@@ -302,7 +302,7 @@ export function SuppliersPage({
                         style={styles.editIconBtn}
                         hitSlop={6}
                       >
-                        <AppIcon name="create-outline" size={15} color="#475569" />
+                        <AppIcon name="pencil" size={13} color="#475569" />
                       </Pressable>
                     </View>
                   </Pressable>

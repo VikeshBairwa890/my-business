@@ -660,7 +660,7 @@ export function BanksPage({
                     hitSlop={6}
                     accessibilityLabel="Edit bank account"
                   >
-                    <Ionicons name="create-outline" size={14} color="#2563EB" />
+                    <Ionicons name="pencil" size={13} color="#2563EB" />
                   </Pressable>
 
                   {accounts.length > 1 ? (

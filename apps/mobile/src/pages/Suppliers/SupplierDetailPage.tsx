@@ -232,7 +232,7 @@ export function SupplierDetailPage({
             style={styles.headerEditBtn}
             accessibilityLabel="Edit Supplier"
           >
-            <AppIcon name="create-outline" size={16} color="#2563EB" />
+            <AppIcon name="pencil" size={13} color="#2563EB" />
             <Text style={styles.headerEditText}>Edit</Text>
           </Pressable>
         }

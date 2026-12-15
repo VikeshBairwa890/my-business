@@ -107,11 +107,14 @@ function CleanEntryList({
   return (
     <View style={styles.listStack}>
       {rows.map((item) => {
-        const canLongPressMaterial = Boolean(onLongPressMaterial);
-        const cardNode = (
-          <Card style={styles.entryCard}>
+        const editHandler = onLongPressMaterial || onEditEntry;
+        return (
+          <Card key={item.id} style={styles.entryCard}>
             <View style={styles.entryTopRow}>
               <View style={styles.entryLeftCol}>
+                <Text style={styles.entrySitePartyText} numberOfLines={1}>
+                  {item.sitePartyLine}
+                </Text>
                 <View style={styles.entryMetaLine}>
                   <Text style={styles.entryDateText}>{item.date}</Text>
                   <View style={[styles.typeBadge, { backgroundColor: item.badgeBg }]}>
@@ -120,9 +123,6 @@ function CleanEntryList({
                     </Text>
                   </View>
                 </View>
-                <Text style={styles.entrySitePartyText} numberOfLines={1}>
-                  {item.sitePartyLine}
-                </Text>
               </View>
 
               <View style={styles.entryRightCol}>
@@ -140,28 +140,22 @@ function CleanEntryList({
 
             <View style={styles.narrationRow}>
               <View style={styles.narrationBox}>
-                <Text style={styles.narrationText} numberOfLines={4}>
+                <Text style={styles.narrationText} numberOfLines={3}>
                   {item.narration}
                 </Text>
               </View>
+              {editHandler ? (
+                <Pressable
+                  onPress={() => editHandler(item.rawEntry)}
+                  hitSlop={6}
+                  style={({ pressed }) => [styles.entryEditBtn, pressed && { opacity: 0.75 }]}
+                >
+                  <AppIcon name="pencil" size={13} color="#1D4ED8" />
+                </Pressable>
+              ) : null}
             </View>
           </Card>
         );
-
-        if (canLongPressMaterial) {
-          return (
-            <Pressable
-              key={item.id}
-              delayLongPress={350}
-              onLongPress={() => onLongPressMaterial?.(item.rawEntry)}
-              style={({ pressed }) => (pressed ? { opacity: 0.8 } : undefined)}
-            >
-              {cardNode}
-            </Pressable>
-          );
-        }
-
-        return <React.Fragment key={item.id}>{cardNode}</React.Fragment>;
       })}
     </View>
   );
@@ -1550,12 +1544,12 @@ const styles = StyleSheet.create({
 
   /* Clean Entry Cards */
   listStack: {
-    gap: 8,
+    gap: 6,
   },
   entryCard: {
-    padding: 10,
-    gap: 6,
-    borderRadius: 12,
+    padding: 8,
+    gap: 5,
+    borderRadius: 10,
     borderWidth: 1,
     borderColor: '#E2E8F0',
     backgroundColor: '#FFFFFF',
@@ -1564,78 +1558,78 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
-    gap: 10,
+    gap: 8,
   },
   entryLeftCol: {
     flex: 1,
     minWidth: 0,
-    gap: 3,
+    gap: 2,
   },
   entryMetaLine: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     flexWrap: 'wrap',
   },
   entryDateText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#0F172A',
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#64748B',
   },
   typeBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
     borderRadius: 4,
   },
   typeBadgeText: {
-    fontSize: 10,
+    fontSize: 9.5,
     fontWeight: '800',
   },
   modeTag: {
     backgroundColor: '#F1F5F9',
     paddingHorizontal: 5,
-    paddingVertical: 1.5,
+    paddingVertical: 1,
     borderRadius: 4,
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
   modeTagText: {
-    fontSize: 9,
+    fontSize: 8.5,
     fontWeight: '800',
     color: '#475569',
   },
   entrySitePartyText: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: '#475569',
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#0F172A',
   },
   entryRightCol: {
     alignItems: 'flex-end',
-    gap: 3,
+    gap: 2,
     flexShrink: 0,
   },
   entryAmountText: {
-    fontSize: 14.5,
+    fontSize: 13.5,
     fontWeight: '900',
   },
   narrationRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
   narrationBox: {
     flex: 1,
     minWidth: 0,
     backgroundColor: '#F8FAFC',
     borderRadius: 6,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
     borderWidth: 1,
     borderColor: '#F1F5F9',
   },
   entryEditBtn: {
-    width: 30,
-    height: 28,
+    width: 24,
+    height: 24,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#EFF6FF',
@@ -1645,10 +1639,10 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   narrationText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '500',
     color: '#1E293B',
-    lineHeight: 16,
+    lineHeight: 15,
   },
 
   /* Supplier List Cards */

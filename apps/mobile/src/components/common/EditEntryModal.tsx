@@ -28,6 +28,8 @@ export interface EditEntryValues {
   party: string;
   mode: string;
   reference: string;
+  quantity?: number | null;
+  unit?: string;
 }
 
 interface EditEntryModalProps {

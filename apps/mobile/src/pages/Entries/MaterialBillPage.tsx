@@ -34,7 +34,6 @@ import {
   sanitizeAmountInput,
   sortEntriesNewestFirst,
   extractPaymentNarration,
-  formatReadableNarration,
   getPaymentModeVisual,
 } from '../../finance';
 import { today } from '../../forms';
@@ -119,6 +118,7 @@ export function MaterialBillPage({
   bill: initialBill,
 }: MaterialBillPageProps) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const isNarrow = windowWidth < 380;
 
   // Form State
   const activeSuppliers = useMemo(
@@ -154,8 +154,9 @@ export function MaterialBillPage({
   const [formDate, setFormDate] = useState(today());
   const [formInvoiceNo, setFormInvoiceNo] = useState('');
   const [formParty, setFormParty] = useState('');
-  const [billItems, setBillItems] = useState<BillLineItem[]>(() => [createEmptyLineItem(0)]);
-  const [activeUnitItemId, setActiveUnitItemId] = useState<string>('');
+  const [committedItems, setCommittedItems] = useState<BillLineItem[]>([]);
+  const [draftItem, setDraftItem] = useState<BillLineItem>(() => createEmptyLineItem(0));
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [formMode, setFormMode] = useState('RECORD');
   const [formNotes, setFormNotes] = useState('');
   const [formPhotoUrl, setFormPhotoUrl] = useState('');
@@ -169,7 +170,7 @@ export function MaterialBillPage({
 
   const siteTriggerRef = useRef<View>(null);
   const supplierTriggerRef = useRef<View>(null);
-  const unitTriggerRefs = useRef<Record<string, View | null>>({});
+  const unitTriggerRef = useRef<View>(null);
   const modeTriggerRef = useRef<View>(null);
 
   // Image Viewer & Editing Bill State
@@ -305,13 +306,14 @@ export function MaterialBillPage({
     [data.suppliers, formSupplierId]
   );
 
-  const totalBillRupees = useMemo(
-    () =>
-      Math.round(
-        billItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0) * 100
-      ) / 100,
-    [billItems]
-  );
+  const totalBillRupees = useMemo(() => {
+    const committedSum = committedItems.reduce(
+      (sum, item) => sum + (item.id === editingItemId ? 0 : Number(item.amount) || 0),
+      0
+    );
+    const draftAmt = Number(draftItem.amount) || 0;
+    return Math.round((committedSum + draftAmt) * 100) / 100;
+  }, [committedItems, editingItemId, draftItem.amount]);
 
   const billCommission = useMemo(() => {
     if (!selectedSupplier) return null;
@@ -347,48 +349,72 @@ export function MaterialBillPage({
     const valid = (data.entries || []).filter(
       (e) => e.kind === 'MATERIAL' && !e.voided_at && !e.voidedAt
     );
-    return sortEntriesNewestFirst(valid).slice(0, 10);
+    return sortEntriesNewestFirst(valid).slice(0, 5);
   }, [data.entries]);
 
+  const draftNameInputRef = useRef<TextInput>(null);
+
   const resetItemFields = () => {
+    setEditingItemId(null);
     setEditingBill(null);
     setEditingDocId('');
     setFormInvoiceNo('');
-    setBillItems([createEmptyLineItem(0)]);
+    setCommittedItems([]);
+    setDraftItem(createEmptyLineItem(0));
     setFormNotes('');
     setFormPhotoUrl('');
     setFormPhotoName('');
     setShowPhotoPicker(false);
   };
 
-  const updateBillItem = (itemId: string, patch: Partial<BillLineItem>) => {
-    setBillItems((prev) =>
-      prev.map((it) => {
-        if (it.id !== itemId) return it;
-        const next = { ...it, ...patch };
-        if ('qty' in patch || 'rate' in patch) {
-          const q = parseFloat(next.qty);
-          const r = parseFloat(next.rate);
-          if (!isNaN(q) && !isNaN(r) && q > 0 && r > 0) {
-            next.amount = sanitizeAmountInput(String(Math.round(q * r * 100) / 100));
-          }
+  const updateDraftItem = (patch: Partial<BillLineItem>) => {
+    setDraftItem((prev) => {
+      const next = { ...prev, ...patch };
+      if ('qty' in patch || 'rate' in patch) {
+        const q = parseFloat(next.qty);
+        const r = parseFloat(next.rate);
+        if (!isNaN(q) && !isNaN(r) && q > 0 && r > 0) {
+          next.amount = sanitizeAmountInput(String(Math.round(q * r * 100) / 100));
         }
-        return next;
-      })
-    );
-  };
-
-  const handleAddAnotherItem = () => {
-    setBillItems((prev) => [...prev, createEmptyLineItem(prev.length)]);
-  };
-
-  const handleRemoveBillItem = (itemId: string) => {
-    setBillItems((prev) => {
-      if (prev.length <= 1) {
-        return [createEmptyLineItem(0)];
       }
-      return prev.filter((it) => it.id !== itemId);
+      return next;
     });
+  };
+
+  const handleCommitDraftItem = () => {
+    if (!draftItem.description.trim()) {
+      showToast('Please enter item name first', 'w');
+      return;
+    }
+    if (!draftItem.amount.trim() || Number(draftItem.amount.trim()) <= 0) {
+      showToast('Please enter a valid item amount', 'w');
+      return;
+    }
+    if (editingItemId !== null) {
+      const targetId = editingItemId;
+      setCommittedItems((prev) =>
+        prev.map((it) => (it.id === targetId ? { ...draftItem, id: targetId } : it))
+      );
+      setEditingItemId(null);
+    } else {
+      setCommittedItems((prev) => [...prev, draftItem]);
+    }
+    setDraftItem(createEmptyLineItem(committedItems.length + 1));
+    setTimeout(() => draftNameInputRef.current?.focus(), 40);
+  };
+
+  const handleEditCommittedItem = (item: BillLineItem) => {
+    setEditingItemId(item.id);
+    setDraftItem({ ...item });
+    setTimeout(() => draftNameInputRef.current?.focus(), 40);
+  };
+
+  const handleRemoveCommittedItem = (itemId: string) => {
+    setCommittedItems((prev) => prev.filter((it) => it.id !== itemId));
+    if (editingItemId === itemId) {
+      setEditingItemId(null);
+      setDraftItem(createEmptyLineItem(committedItems.length));
+    }
   };
 
   const resetForm = () => {
@@ -480,7 +506,14 @@ export function MaterialBillPage({
       parsedNotes = noteParts.join(' • ');
     }
 
-    setBillItems(parsedItems);
+    if (parsedItems.length <= 1) {
+      setCommittedItems([]);
+      setDraftItem(parsedItems[0] || createEmptyLineItem(0));
+    } else {
+      setCommittedItems(parsedItems);
+      setDraftItem(createEmptyLineItem(parsedItems.length));
+    }
+    setEditingItemId(null);
     setFormMode(String(bill.mode || 'RECORD'));
     setFormNotes(parsedNotes);
     setFormPhotoUrl('');
@@ -521,9 +554,28 @@ export function MaterialBillPage({
       return;
     }
 
-    const nonEmptyItems = billItems.filter(
-      (it) => Boolean(it.description.trim()) || Boolean(it.amount.trim())
-    );
+    const hasDraftInput = Boolean(draftItem.description.trim()) || Boolean(draftItem.amount.trim());
+
+    if (hasDraftInput || editingItemId !== null) {
+      if (!draftItem.description.trim()) {
+        showToast('Please enter item name', 'e');
+        return;
+      }
+      if (!draftItem.amount.trim() || Number(draftItem.amount.trim()) <= 0) {
+        showToast('Please enter a valid item amount', 'e');
+        return;
+      }
+    }
+
+    const nonEmptyItems: BillLineItem[] =
+      editingItemId !== null
+        ? committedItems.map((it) =>
+          it.id === editingItemId ? { ...draftItem, id: editingItemId } : it
+        )
+        : hasDraftInput
+          ? [...committedItems, draftItem]
+          : [...committedItems];
+
     if (nonEmptyItems.length === 0) {
       showToast('Please enter material item description', 'e');
       return;
@@ -615,6 +667,15 @@ export function MaterialBillPage({
         showToast(err?.message || 'Enter a valid amount', 'e');
         return;
       }
+      const qtyNum =
+        nonEmptyItems.length === 1
+          ? nonEmptyItems[0].qty.trim()
+            ? Number(nonEmptyItems[0].qty.trim())
+            : null
+          : nonEmptyItems.length;
+      const unitStr =
+        nonEmptyItems.length === 1 ? nonEmptyItems[0].unit.trim() || 'job' : 'Items';
+
       await onUpdateEntry(editingBill, {
         site_id: formSiteId,
         date: formDate,
@@ -623,6 +684,8 @@ export function MaterialBillPage({
         party: partyName,
         mode: formMode,
         reference: combinedRef,
+        quantity: qtyNum !== null && !isNaN(qtyNum) ? qtyNum : null,
+        unit: unitStr,
       });
       if (initialBill) {
         onBack();
@@ -824,10 +887,13 @@ export function MaterialBillPage({
                     onPress={() => setIsCalendarOpen(true)}
                     style={styles.datePickerBtn}
                   >
-                    <Text style={styles.datePickerBtnText} numberOfLines={1}>
-                      {formDate}
-                    </Text>
-                    <AppIcon name="calendar-outline" size={17} color="#2563EB" />
+                    <View style={styles.dropdownLeft}>
+                      <AppIcon name="calendar-outline" size={16} color="#2563EB" />
+                      <Text style={styles.datePickerBtnText} numberOfLines={1}>
+                        {formDate}
+                      </Text>
+                    </View>
+                    <AppIcon name="chevron-down" size={14} color="#64748B" />
                   </Pressable>
                 </View>
 
@@ -842,9 +908,12 @@ export function MaterialBillPage({
                       ]}
                     >
                       <View style={styles.dropdownLeft}>
-                        <AppIcon name={selectedModeObj.icon} size={16} color="#D97706" />
-                        <Text style={styles.dropdownText} numberOfLines={1}>
-                          {selectedModeObj.label}
+                        <AppIcon name={selectedModeObj.icon} size={isNarrow ? 14 : 16} color="#D97706" />
+                        <Text
+                          style={[styles.dropdownText, isNarrow && { fontSize: 12 }]}
+                          numberOfLines={1}
+                        >
+                          {isNarrow && selectedModeObj.key === 'RECORD' ? 'Credit / Due' : selectedModeObj.label}
                         </Text>
                       </View>
                       <AppIcon
@@ -857,124 +926,201 @@ export function MaterialBillPage({
                 </View>
               </View>
 
-              {/* Bill Items Section (Clean Invoice-Style Rows) */}
+              {/* Bill Items Section: Always-Visible 1-Row Draft + Row-List Table Below */}
               <View style={styles.invoiceItemsSection}>
                 <View style={styles.invoiceItemsHeader}>
                   <Text style={styles.inputLabel}>Material Items *</Text>
                   <Pressable
-                    onPress={handleAddAnotherItem}
+                    onPress={handleCommitDraftItem}
                     style={({ pressed }) => [
                       styles.addItemCompactPill,
                       pressed && { opacity: 0.78 },
                     ]}
                   >
-                    <Text style={styles.addItemCompactPillText}>Add Item</Text>
+                    <Text style={styles.addItemCompactPillText}>
+                      {editingItemId !== null ? 'Update Item' : 'Add Item'}
+                    </Text>
                   </Pressable>
                 </View>
 
-                {billItems.map((item, idx) => (
-                  <View key={item.id} style={styles.invoiceItemCard}>
-                    {/* Top Row: # Badge + Material Name Box + Delete */}
-                    <View style={styles.invoiceItemTopRow}>
-                      <View style={styles.invoiceItemNumBadge}>
-                        <Text style={styles.invoiceItemNumText}>{idx + 1}</Text>
-                      </View>
-                      <View style={styles.invoiceItemNameBox}>
-                        <TextInput
-                          value={item.description}
-                          onChangeText={(v) => updateBillItem(item.id, { description: v })}
-                          onFocus={() => scrollInputIntoView(210 + idx * 90)}
-                          placeholder="Material name * (e.g. Ultratech Cement)"
-                          placeholderTextColor="#94A3B8"
-                          style={styles.invoiceItemNameInput}
-                        />
-                      </View>
-                      {billItems.length > 1 ? (
-                        <Pressable
-                          onPress={() => handleRemoveBillItem(item.id)}
-                          hitSlop={8}
-                          style={styles.invoiceItemDeleteBtn}
-                        >
-                          <AppIcon name="close" size={14} color="#DC2626" />
-                        </Pressable>
-                      ) : null}
+                <View style={styles.invoiceTableCard}>
+                  <View style={styles.invoiceTableHeadRow}>
+                    <Text style={[styles.invoiceTableHeadText, { flex: 1.35 }]}>Item *</Text>
+                    <Text style={[styles.invoiceTableHeadText, { flex: 0.78 }]}>Rate</Text>
+                    <Text style={[styles.invoiceTableHeadText, { flex: 0.65 }]}>Qty</Text>
+                    <Text style={[styles.invoiceTableHeadText, { flex: 1.25 }]}>Unit</Text>
+                    <Text style={[styles.invoiceTableHeadText, { flex: 1.15 }]}>Amt *</Text>
+                  </View>
+
+                  <View style={styles.invoiceSingleRow}>
+                    <View style={[styles.invoiceMetricBox, { flex: 1.35 }]}>
+                      <TextInput
+                        ref={draftNameInputRef}
+                        value={draftItem.description}
+                        onChangeText={(v) => updateDraftItem({ description: v })}
+                        onFocus={() => scrollInputIntoView(210)}
+                        placeholder="Item"
+                        placeholderTextColor="#94A3B8"
+                        style={[styles.invoiceRowInput, isNarrow && { fontSize: 10.5 }]}
+                      />
                     </View>
 
-                    {/* Bottom Row: Rate | Qty | Unit | Amount */}
-                    <View style={styles.invoiceMetricsRow}>
-                      <View style={styles.invoiceMetricCell}>
-                        <Text style={styles.invoiceMetricLabel}>Rate (₹)</Text>
-                        <View style={styles.invoiceMetricBox}>
-                          <TextInput
-                            value={item.rate}
-                            onChangeText={(v) =>
-                              updateBillItem(item.id, { rate: sanitizeAmountInput(v) })
-                            }
-                            placeholder="380"
-                            keyboardType="decimal-pad"
-                            placeholderTextColor="#94A3B8"
-                            style={styles.invoiceMetricInput}
-                          />
-                        </View>
-                      </View>
+                    <View style={[styles.invoiceMetricBox, { flex: 0.78 }]}>
+                      <TextInput
+                        value={draftItem.rate}
+                        onChangeText={(v) => updateDraftItem({ rate: sanitizeAmountInput(v) })}
+                        placeholder="380"
+                        keyboardType="decimal-pad"
+                        placeholderTextColor="#94A3B8"
+                        style={[styles.invoiceRowInput, isNarrow && { fontSize: 10.5 }]}
+                      />
+                    </View>
 
-                      <View style={styles.invoiceMetricCell}>
-                        <Text style={styles.invoiceMetricLabel}>Qty</Text>
-                        <View style={styles.invoiceMetricBox}>
-                          <TextInput
-                            value={item.qty}
-                            onChangeText={(v) =>
-                              updateBillItem(item.id, { qty: sanitizeAmountInput(v) })
-                            }
-                            placeholder="50"
-                            keyboardType="decimal-pad"
-                            placeholderTextColor="#94A3B8"
-                            style={styles.invoiceMetricInput}
-                          />
-                        </View>
-                      </View>
+                    <View style={[styles.invoiceMetricBox, { flex: 0.65 }]}>
+                      <TextInput
+                        value={draftItem.qty}
+                        onChangeText={(v) => updateDraftItem({ qty: sanitizeAmountInput(v) })}
+                        placeholder="50"
+                        keyboardType="decimal-pad"
+                        placeholderTextColor="#94A3B8"
+                        style={[styles.invoiceRowInput, isNarrow && { fontSize: 10.5 }]}
+                      />
+                    </View>
 
-                      <View style={styles.invoiceMetricCell}>
-                        <Text style={styles.invoiceMetricLabel}>Unit</Text>
-                        <View
-                          ref={(el) => {
-                            unitTriggerRefs.current[item.id] = el;
-                          }}
-                          collapsable={false}
+                    <View
+                      ref={unitTriggerRef}
+                      collapsable={false}
+                      style={{ flex: 1.25, minWidth: 0 }}
+                    >
+                      <Pressable
+                        onPress={() => openMenu('UNIT', unitTriggerRef)}
+                        style={styles.invoiceUnitBtn}
+                      >
+                        <Text
+                          style={[styles.invoiceUnitText, isNarrow && { fontSize: 10.5 }]}
+                          numberOfLines={1}
                         >
-                          <Pressable
-                            onPress={() => {
-                              setActiveUnitItemId(item.id);
-                              openMenu('UNIT', { current: unitTriggerRefs.current[item.id] });
-                            }}
-                            style={styles.invoiceUnitBtn}
-                          >
-                            <Text style={styles.invoiceUnitText} numberOfLines={1}>
-                              {item.unit || 'Bags'}
-                            </Text>
-                            <AppIcon name="chevron-down" size={12} color="#64748B" />
-                          </Pressable>
-                        </View>
-                      </View>
+                          {draftItem.unit || 'Bags'}
+                        </Text>
+                        <AppIcon name="chevron-down" size={8} color="#64748B" />
+                      </Pressable>
+                    </View>
 
-                      <View style={[styles.invoiceMetricCell, { flex: 1.25 }]}>
-                        <Text style={styles.invoiceMetricLabel}>Amount (₹) *</Text>
-                        <View style={[styles.invoiceMetricBox, styles.invoiceAmountBox]}>
-                          <TextInput
-                            value={item.amount}
-                            onChangeText={(val) =>
-                              updateBillItem(item.id, { amount: sanitizeAmountInput(val) })
-                            }
-                            placeholder="19000"
-                            keyboardType="decimal-pad"
-                            placeholderTextColor="#94A3B8"
-                            style={[styles.invoiceMetricInput, styles.invoiceAmountInput]}
-                          />
-                        </View>
-                      </View>
+                    <View style={[styles.invoiceMetricBox, styles.invoiceAmountBox, { flex: 1.15 }]}>
+                      <TextInput
+                        value={draftItem.amount}
+                        onChangeText={(val) =>
+                          updateDraftItem({ amount: sanitizeAmountInput(val) })
+                        }
+                        placeholder="19000"
+                        keyboardType="decimal-pad"
+                        placeholderTextColor="#94A3B8"
+                        style={[
+                          styles.invoiceRowInput,
+                          styles.invoiceAmountInput,
+                          isNarrow && { fontSize: 10.5 },
+                        ]}
+                      />
                     </View>
                   </View>
-                ))}
+                </View>
+
+                {/* Committed Items Row-List Table Format */}
+                {committedItems.length > 0 ? (
+                  <View style={styles.committedListCard}>
+                    <View style={styles.committedHeadRow}>
+                      <Text style={[styles.committedHeadText, { flex: 1.45 }]}>Item</Text>
+                      <Text style={[styles.committedHeadText, { flex: 0.72 }]}>Rate</Text>
+                      <Text style={[styles.committedHeadText, { flex: 0.58 }]}>Qty</Text>
+                      <Text style={[styles.committedHeadText, { flex: 0.85 }]}>Unit</Text>
+                      <Text style={[styles.committedHeadText, { flex: 1.25, textAlign: 'right' }]}>
+                        Amt
+                      </Text>
+                      <View style={{ width: 50 }} />
+                    </View>
+                    {committedItems.map((it, idx) => {
+                      const isRowEditing = it.id === editingItemId;
+                      return (
+                        <View
+                          key={it.id}
+                          style={[
+                            styles.committedItemRow,
+                            idx < committedItems.length - 1 && styles.committedItemRowBorder,
+                            isRowEditing && { backgroundColor: '#EFF6FF' },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.committedCellName,
+                              { flex: 1.45 },
+                              isNarrow && { fontSize: 10.5 },
+                              isRowEditing && { color: '#1D4ED8' },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {idx + 1}. {it.description}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.committedCellMuted,
+                              { flex: 0.72 },
+                              isNarrow && { fontSize: 10 },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {it.rate ? `₹${it.rate}` : '—'}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.committedCellMuted,
+                              { flex: 0.58 },
+                              isNarrow && { fontSize: 10 },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {it.qty || '—'}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.committedCellMuted,
+                              { flex: 0.85 },
+                              isNarrow && { fontSize: 10 },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {it.qty ? it.unit : '—'}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.committedItemAmt,
+                              { flex: 1.25, textAlign: 'right' },
+                              isNarrow && { fontSize: 10.5 },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            ₹{Number(it.amount || 0).toLocaleString('en-IN')}
+                          </Text>
+                          <View style={styles.committedRowActions}>
+                            <Pressable
+                              onPress={() => handleEditCommittedItem(it)}
+                              hitSlop={6}
+                              style={styles.committedEditBtn}
+                            >
+                              <AppIcon name="pencil" size={10} color="#1D4ED8" />
+                            </Pressable>
+                            <Pressable
+                              onPress={() => handleRemoveCommittedItem(it.id)}
+                              hitSlop={6}
+                              style={styles.invoiceItemDeleteBtn}
+                            >
+                              <AppIcon name="close" size={10} color="#DC2626" />
+                            </Pressable>
+                          </View>
+                        </View>
+                      );
+                    })}
+                  </View>
+                ) : null}
 
                 {/* Total Bill Bar (Right Below Last Item) */}
                 {totalBillRupees > 0 ? (
@@ -1018,14 +1164,14 @@ export function MaterialBillPage({
               {/* Notes / Remarks */}
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>Notes / Remarks</Text>
-                <View style={styles.textInputBox}>
+                <View style={[styles.textInputBox, { height: 36 }]}>
                   <TextInput
                     value={formNotes}
                     onChangeText={setFormNotes}
                     onFocus={() => scrollInputIntoView(400)}
                     placeholder="e.g. 1st Floor Slab or Challan #12"
                     placeholderTextColor="#94A3B8"
-                    style={styles.textInput}
+                    style={[styles.textInput, { height: 34, fontSize: 12.5 }]}
                   />
                 </View>
               </View>
@@ -1087,11 +1233,8 @@ export function MaterialBillPage({
                 </View>
                 <View>
                   <Text style={styles.recentTitle}>Recent Material Bills</Text>
-                  <Text style={styles.recentSubtitle}>Latest 10 material entries</Text>
+                  <Text style={styles.recentSubtitle}>Latest 5 material entries</Text>
                 </View>
-              </View>
-              <View style={styles.recentCountBadge}>
-                <Text style={styles.recentCountText}>Top {recentMaterialBills.length}</Text>
               </View>
             </View>
 
@@ -1109,10 +1252,6 @@ export function MaterialBillPage({
                   const sId = entry.site_id || entry.siteId;
                   const sName = data.sites.find((s) => s.id === sId)?.name || 'Site';
                   const supplier = entry.party || 'Material Supplier';
-                  const narration = formatReadableNarration(
-                    entry.description,
-                    'Material Purchase'
-                  );
                   const isDue = (entry.mode || 'RECORD') === 'RECORD';
                   const modeVisual = getPaymentModeVisual(entry.mode);
                   const rawDateStr = String(entry.date || '').slice(0, 10);
@@ -1131,13 +1270,13 @@ export function MaterialBillPage({
                     : '';
 
                   return (
-                    <Pressable
-                      key={entry.id}
-                      onPress={() => handleLoadBillIntoForm(entry)}
-                      style={styles.recentItemCard}
-                    >
+                    <View key={entry.id} style={styles.recentItemCard}>
                       <View style={styles.recentTopRow}>
                         <View style={styles.recentTopLeft}>
+                          <Text style={styles.recentItemName} numberOfLines={1}>
+                            {supplier}
+                            <Text style={styles.recentItemSite}> · {sName}</Text>
+                          </Text>
                           <View style={styles.recentMetaRow}>
                             <View style={styles.recentDatePill}>
                               <Text style={styles.recentItemDate}>{dateLabel}</Text>
@@ -1150,10 +1289,6 @@ export function MaterialBillPage({
                               </View>
                             ) : null}
                           </View>
-                          <Text style={styles.recentItemName} numberOfLines={1}>
-                            {supplier}
-                            <Text style={styles.recentItemSite}> · {sName}</Text>
-                          </Text>
                         </View>
 
                         <View style={styles.recentItemRight}>
@@ -1177,48 +1312,7 @@ export function MaterialBillPage({
                           </View>
                         </View>
                       </View>
-
-                      {(() => {
-                        const rawLines = narration.split('\n');
-                        const noteIdx = rawLines.findIndex((ln) => /^Note:\s*/i.test(ln.trim()));
-                        let itemsDisplay = narration;
-                        let noteDisplay = '';
-                        if (noteIdx !== -1) {
-                          itemsDisplay = rawLines.slice(0, noteIdx).join('\n').trim();
-                          noteDisplay = rawLines[noteIdx].replace(/^Note:\s*/i, '').trim();
-                        } else if (!narration.includes('\n')) {
-                          const segs = narration.split(/\s*•\s*/).filter(Boolean);
-                          const itemSegs: string[] = [];
-                          const noteSegs: string[] = [];
-                          segs.forEach((s, idx) => {
-                            if (idx === 0 || /^Qty:\s*/i.test(s) || /^@\s*₹/i.test(s)) {
-                              itemSegs.push(s);
-                            } else {
-                              noteSegs.push(s);
-                            }
-                          });
-                          itemsDisplay = itemSegs.join(' • ');
-                          noteDisplay = noteSegs.join(' • ');
-                        }
-                        return (
-                          <>
-                            <View style={styles.recentNarrationBox}>
-                              <Text style={styles.recentNarrationText} numberOfLines={4}>
-                                {itemsDisplay}
-                              </Text>
-                            </View>
-                            {noteDisplay ? (
-                              <View style={styles.recentNoteBox}>
-                                <AppIcon name="document-text-outline" size={13} color="#64748B" />
-                                <Text style={styles.recentNoteText} numberOfLines={2}>
-                                  {noteDisplay}
-                                </Text>
-                              </View>
-                            ) : null}
-                          </>
-                        );
-                      })()}
-                    </Pressable>
+                    </View>
                   );
                 })}
               </View>
@@ -1303,16 +1397,12 @@ export function MaterialBillPage({
                 keyboardShouldPersistTaps="handled"
               >
                 {MATERIAL_UNITS.map((u) => {
-                  const targetItem =
-                    billItems.find((it) => it.id === activeUnitItemId) || billItems[0];
-                  const selected = u === (targetItem?.unit || 'Bags');
+                  const selected = u === (draftItem.unit || 'Bags');
                   return (
                     <Pressable
                       key={u}
                       onPress={() => {
-                        if (targetItem) {
-                          updateBillItem(targetItem.id, { unit: u });
-                        }
+                        updateDraftItem({ unit: u });
                         setOpenDropdown(null);
                       }}
                       style={[
@@ -1866,72 +1956,62 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#1D4ED8',
   },
-  invoiceItemCard: {
+  invoiceTableCard: {
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: '#CBD5E1',
     borderRadius: 10,
-    padding: 8,
-    gap: 6,
+    padding: 5,
+    gap: 5,
     width: '100%',
     overflow: 'hidden',
   },
-  invoiceItemTopRow: {
+  invoiceTableHeadRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 3,
+    paddingHorizontal: 2,
+    paddingBottom: 3,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+  },
+  invoiceTableHeadText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#64748B',
+    minWidth: 0,
+  },
+  invoiceSingleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    width: '100%',
+  },
+  invoiceSingleRowBorder: {
     paddingBottom: 5,
     borderBottomWidth: 1,
     borderBottomColor: '#E2E8F0',
   },
-  invoiceItemNumBadge: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: '#DBEAFE',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  invoiceItemNumText: {
-    fontSize: 10.5,
-    fontWeight: '800',
-    color: '#1D4ED8',
-  },
-  invoiceItemNameBox: {
-    flex: 1,
-    minWidth: 0,
-    height: 34,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 7,
-    paddingHorizontal: 8,
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  invoiceItemNameInput: {
+  invoiceRowInput: {
     width: '100%',
     minWidth: 0,
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: 11,
+    fontWeight: '600',
     color: '#0F172A',
     padding: 0,
     margin: 0,
     ...(Platform.OS === 'web' ? { outlineStyle: 'none' as any } : {}),
   },
   invoiceItemDeleteBtn: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
     backgroundColor: '#FEE2E2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  invoiceMetricsRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 5,
-    width: '100%',
+    flexShrink: 0,
   },
   invoiceMetricCell: {
     flex: 1,
@@ -1944,51 +2024,41 @@ const styles = StyleSheet.create({
     color: '#64748B',
   },
   invoiceMetricBox: {
-    height: 32,
-    width: '100%',
+    height: 33,
+    minWidth: 0,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#CBD5E1',
     borderRadius: 7,
-    paddingHorizontal: 7,
+    paddingHorizontal: 4,
     justifyContent: 'center',
     overflow: 'hidden',
   },
   invoiceAmountBox: {
     borderColor: '#93C5FD',
   },
-  invoiceMetricInput: {
-    width: '100%',
-    minWidth: 0,
-    fontSize: 12.5,
-    fontWeight: '600',
-    color: '#0F172A',
-    padding: 0,
-    margin: 0,
-    ...(Platform.OS === 'web' ? { outlineStyle: 'none' as any } : {}),
-  },
   invoiceAmountInput: {
     fontWeight: '800',
     color: '#1D4ED8',
   },
   invoiceUnitBtn: {
-    height: 32,
+    height: 33,
     width: '100%',
     minWidth: 0,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#CBD5E1',
     borderRadius: 7,
-    paddingHorizontal: 6,
+    paddingHorizontal: 4,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 2,
+    gap: 1,
     ...(Platform.OS === 'web' ? { cursor: 'pointer', boxSizing: 'border-box' as any } : {}),
   },
   invoiceUnitText: {
-    fontSize: 11.5,
-    fontWeight: '700',
+    fontSize: 11,
+    fontWeight: '600',
     color: '#0F172A',
     flex: 1,
   },
@@ -2076,6 +2146,77 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: 10,
+  },
+  committedListCard: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 9,
+    overflow: 'hidden',
+  },
+  committedHeadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 5,
+    backgroundColor: '#F8FAFC',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+  },
+  committedHeadText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#64748B',
+    minWidth: 0,
+  },
+  committedItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 7,
+    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
+  },
+  committedItemRowBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  committedCellName: {
+    minWidth: 0,
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  committedCellMuted: {
+    minWidth: 0,
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  committedItemAmt: {
+    minWidth: 0,
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#1D4ED8',
+  },
+  committedRowActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginLeft: 4,
+    flexShrink: 0,
+  },
+  committedEditBtn: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
   },
   invoiceBottomTotalBar: {
     flexDirection: 'row',

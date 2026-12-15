@@ -94,6 +94,7 @@ export function WorkerDetailPage({
   data,
   onBack,
   onOpenPaymentModal,
+  onOpenWorkerModal,
 }: WorkerDetailPageProps) {
   const { t, lang } = useLanguage();
   const isHi = lang === 'hi';
@@ -207,6 +208,16 @@ export function WorkerDetailPage({
             <View style={styles.heroInfo}>
               <View style={styles.heroNameRow}>
                 <Text style={styles.heroName} numberOfLines={1}>{worker.name}</Text>
+                {onOpenWorkerModal ? (
+                  <Pressable
+                    onPress={() => onOpenWorkerModal(worker)}
+                    hitSlop={6}
+                    style={({ pressed }) => [styles.heroEditBtn, pressed && { opacity: 0.75 }]}
+                    accessibilityLabel={`Edit ${worker.name}`}
+                  >
+                    <AppIcon name="pencil" size={13} color="#1D4ED8" />
+                  </Pressable>
+                ) : null}
               </View>
               <View style={styles.heroBadgeRow}>
                 <View style={styles.skillChip}>
@@ -482,8 +493,19 @@ const styles = StyleSheet.create({
   statusDot: { position: 'absolute', bottom: -2, right: -2, width: 14, height: 14, borderRadius: 7, borderWidth: 2.5, borderColor: '#FFFFFF' },
   statusCross: { position: 'absolute', bottom: -3, right: -3, width: 18, height: 18, borderRadius: 9, backgroundColor: '#EF4444', borderWidth: 2, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
   heroInfo: { flex: 1, gap: 5 },
-  heroNameRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  heroName: { fontSize: 19, fontWeight: '900', color: '#0F172A', letterSpacing: -0.4 },
+  heroNameRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  heroName: { flex: 1, minWidth: 0, fontSize: 19, fontWeight: '900', color: '#0F172A', letterSpacing: -0.4 },
+  heroEditBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
   heroBadgeRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
   skillChip: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#EFF6FF', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, borderWidth: 1, borderColor: '#DBEAFE' },
   skillChipText: { fontSize: 11, fontWeight: '700', color: '#1E40AF' },

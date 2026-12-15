@@ -200,7 +200,7 @@ export function KhataDetailPage({
             accessibilityLabel="Edit Person"
             hitSlop={6}
           >
-            <AppIcon name="create-outline" size={19} color={Colors.primary} />
+            <AppIcon name="pencil" size={13} color={Colors.primary} />
           </Pressable>
         }
       />
