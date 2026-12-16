@@ -315,7 +315,69 @@ export function MaterialBillPage({
     return Math.round((committedSum + draftAmt) * 100) / 100;
   }, [committedItems, editingItemId, draftItem.amount]);
 
+  const linkedCommissionEntry = useMemo(() => {
+    if (!editingBill) return null;
+    const billSupId = editingBill.supplier_id || editingBill.supplierId;
+    const billSiteId = editingBill.site_id || editingBill.siteId;
+    const billDate = String(editingBill.date || '').slice(0, 10);
+    const expectedDesc = `Commission on ${editingBill.description || 'Material Bill'}`;
+    const candidates = (data.entries || []).filter(
+      (e) => e.kind === 'COMMISSION' && !e.voided_at && !e.voidedAt
+    );
+    const exactLinked = candidates.find(
+      (e) => (e.linked_entry_id || e.linkedEntryId) === editingBill.id
+    );
+    if (exactLinked) return exactLinked;
+    return (
+      candidates.find(
+        (e) =>
+          (e.supplier_id || e.supplierId) === billSupId &&
+          (e.site_id || e.siteId) === billSiteId &&
+          String(e.date || '').slice(0, 10) === billDate &&
+          String(e.description || '') === expectedDesc
+      ) ||
+      candidates.find(
+        (e) =>
+          (e.supplier_id || e.supplierId) === billSupId &&
+          (e.site_id || e.siteId) === billSiteId &&
+          String(e.date || '').slice(0, 10) === billDate &&
+          String(e.description || '').startsWith('Commission on ')
+      ) ||
+      null
+    );
+  }, [editingBill, data.entries]);
+
   const billCommission = useMemo(() => {
+    if (editingBill) {
+      if (!linkedCommissionEntry) return null;
+      const cType = String(
+        linkedCommissionEntry.commission_type ?? linkedCommissionEntry.commissionType ?? 'FIXED'
+      );
+      const cRate = Number(
+        linkedCommissionEntry.commission_rate ?? linkedCommissionEntry.commissionRate ?? 0
+      );
+      const cDir =
+        String(
+          linkedCommissionEntry.commission_direction ??
+          linkedCommissionEntry.commissionDirection ??
+          'RECEIVE'
+        ) === 'PAY'
+          ? 'PAY'
+          : 'RECEIVE';
+      const storedRupees = Number(linkedCommissionEntry.amount || 0) / 100;
+      const commRupees =
+        cType === 'PERCENT' && cRate > 0 && totalBillRupees > 0
+          ? Math.round(((totalBillRupees * cRate) / 100) * 100) / 100
+          : storedRupees;
+      return {
+        type: (cType === 'PERCENT' ? 'PERCENT' : 'FIXED') as 'PERCENT' | 'FIXED',
+        rate: cRate,
+        direction: cDir as 'RECEIVE' | 'PAY',
+        rupees: commRupees,
+        label: cType === 'PERCENT' && cRate > 0 ? `${cRate}%` : money(Number(linkedCommissionEntry.amount || 0)),
+      };
+    }
+
     if (!selectedSupplier) return null;
     const cType = String(selectedSupplier.commission_type ?? selectedSupplier.commissionType ?? 'NONE');
     const cVal = Number(selectedSupplier.commission_value ?? selectedSupplier.commissionValue ?? 0);
@@ -338,7 +400,7 @@ export function MaterialBillPage({
       rupees: commRupees,
       label: cType === 'PERCENT' ? `${cVal}%` : money(cVal),
     };
-  }, [selectedSupplier, totalBillRupees]);
+  }, [editingBill, linkedCommissionEntry, selectedSupplier, totalBillRupees]);
 
   const selectedModeObj = useMemo(
     () => BILL_MODE_OPTIONS.find((b) => b.key === formMode) || BILL_MODE_OPTIONS[0],
@@ -433,8 +495,20 @@ export function MaterialBillPage({
     setFormInvoiceNo(invoiceText);
     setFormSiteId(String(bill.site_id || bill.siteId || ''));
     const billSupId = bill.supplier_id || bill.supplierId;
-    setFormSupplierId(billSupId ? String(billSupId) : 'CUSTOM');
-    setFormParty(String(bill.party || ''));
+    const billParty = String(bill.party || '').trim();
+    const matchedSup =
+      !billSupId && billParty
+        ? activeSuppliers.find(
+          (s) => String(s.name || '').trim().toLowerCase() === billParty.toLowerCase()
+        )
+        : undefined;
+    const resolvedSupId = billSupId
+      ? String(billSupId)
+      : matchedSup
+        ? String(matchedSup.id)
+        : 'CUSTOM';
+    setFormSupplierId(resolvedSupId);
+    setFormParty(resolvedSupId === 'CUSTOM' ? billParty : '');
     setFormDate(String(bill.date || today()).slice(0, 10));
     const rawNarration = extractPaymentNarration(bill.description, 'Material Purchase');
     const billTotalAmtStr = String(Number(bill.amount || 0) / 100);
@@ -678,6 +752,7 @@ export function MaterialBillPage({
 
       await onUpdateEntry(editingBill, {
         site_id: formSiteId,
+        supplier_id: selectedSupplier ? selectedSupplier.id : null,
         date: formDate,
         amount: amountPaise,
         description: finalDescription,
@@ -687,6 +762,41 @@ export function MaterialBillPage({
         quantity: qtyNum !== null && !isNaN(qtyNum) ? qtyNum : null,
         unit: unitStr,
       });
+
+      if (linkedCommissionEntry) {
+        const cType = String(
+          linkedCommissionEntry.commission_type ?? linkedCommissionEntry.commissionType ?? 'FIXED'
+        );
+        const cRate = Number(
+          linkedCommissionEntry.commission_rate ?? linkedCommissionEntry.commissionRate ?? 0
+        );
+        const nextCommPaise =
+          cType === 'PERCENT' && cRate > 0
+            ? Math.round((amountPaise * cRate) / 100)
+            : Number(linkedCommissionEntry.amount || 0);
+        const nextCommDesc = `Commission on ${finalDescription}`;
+        const nextSupId = selectedSupplier ? selectedSupplier.id : null;
+        if (
+          nextCommPaise > 0 &&
+          (nextCommPaise !== Number(linkedCommissionEntry.amount || 0) ||
+            formSiteId !== (linkedCommissionEntry.site_id || linkedCommissionEntry.siteId) ||
+            nextSupId !== (linkedCommissionEntry.supplier_id || linkedCommissionEntry.supplierId || null) ||
+            formDate !== String(linkedCommissionEntry.date || '').slice(0, 10) ||
+            partyName !== String(linkedCommissionEntry.party || '') ||
+            nextCommDesc !== String(linkedCommissionEntry.description || ''))
+        ) {
+          await onUpdateEntry(linkedCommissionEntry, {
+            site_id: formSiteId,
+            supplier_id: nextSupId,
+            date: formDate,
+            amount: nextCommPaise,
+            description: nextCommDesc,
+            party: partyName,
+            mode: String(linkedCommissionEntry.mode || 'RECORD'),
+            reference: String(linkedCommissionEntry.reference || ''),
+          });
+        }
+      }
       if (initialBill) {
         onBack();
         return;
@@ -831,12 +941,9 @@ export function MaterialBillPage({
                             numberOfLines={1}
                           >
                             {selectedSupplier
-                              ? `${selectedSupplier.name}${selectedSupplier.shop_name || selectedSupplier.shopName
-                                ? ` (${selectedSupplier.shop_name || selectedSupplier.shopName})`
-                                : ''
-                              }`
-                              : formParty.trim()
-                                ? formParty.trim()
+                              ? selectedSupplier.name
+                              : formSupplierId === 'CUSTOM'
+                                ? 'Other / Custom Supplier'
                                 : activeSuppliers.length > 0
                                   ? 'Select supplier'
                                   : 'Suppliers / Custom'}
@@ -1139,30 +1246,38 @@ export function MaterialBillPage({
               </View>
 
               {/* Commission Preview Strip (if selected supplier has commission rule) */}
-              {!editingBill && billCommission ? (
+              {billCommission ? (
                 <Pressable
-                  onPress={() => setApplyCommission((v) => !v)}
+                  onPress={() => !editingBill && setApplyCommission((v) => !v)}
+                  disabled={Boolean(editingBill)}
                   style={[
                     styles.commissionStrip,
-                    !applyCommission && styles.commissionStripMuted,
+                    !editingBill && !applyCommission && styles.commissionStripMuted,
                   ]}
                 >
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.commissionTitle}>
-                      {applyCommission ? 'Commission Applied' : 'Commission Skipped'} ({billCommission.label} ·{' '}
-                      {billCommission.direction === 'PAY' ? 'Pay +' : 'Receive -'})
-                    </Text>
-                    <Text style={styles.commissionSub}>
-                      {billCommission.rupees > 0
-                        ? `₹${billCommission.rupees.toLocaleString('en-IN')} will be recorded in ${selectedSupplier?.name}'s ledger`
-                        : 'Enter bill amount to calculate commission'}
-                    </Text>
-                  </View>
                   <AppIcon
-                    name={applyCommission ? 'checkbox' : 'square-outline'}
-                    size={19}
-                    color={applyCommission ? '#B45309' : '#94A3B8'}
+                    name="pricetag-outline"
+                    size={13}
+                    color={editingBill || applyCommission ? '#B45309' : '#64748B'}
                   />
+                  <Text style={styles.commissionTitle} numberOfLines={1}>
+                    Commission ({billCommission.label} · {billCommission.direction === 'PAY' ? 'Pay' : 'Receive'})
+                  </Text>
+                  {(editingBill || applyCommission) && billCommission.rupees > 0 ? (
+                    <Text style={styles.commissionAmtText}>
+                      {billCommission.direction === 'PAY' ? '+' : '-'}₹
+                      {billCommission.rupees.toLocaleString('en-IN')}
+                    </Text>
+                  ) : !editingBill && !applyCommission ? (
+                    <Text style={styles.commissionSkippedText}>Skipped</Text>
+                  ) : null}
+                  {!editingBill ? (
+                    <AppIcon
+                      name={applyCommission ? 'checkbox' : 'square-outline'}
+                      size={17}
+                      color={applyCommission ? '#B45309' : '#94A3B8'}
+                    />
+                  ) : null}
                 </Pressable>
               ) : null}
 
@@ -1234,97 +1349,97 @@ export function MaterialBillPage({
           {/* 2. RECENT MATERIAL BILLS (TOP 5) - Hidden when editing an existing bill */}
           {!initialBill?.id && (
             <Card style={styles.recentCard}>
-            <View style={styles.recentHeaderRow}>
-              <View style={styles.recentHeaderLeft}>
-                <View style={styles.recentHeaderIcon}>
-                  <AppIcon name="time-outline" size={17} color="#D97706" />
-                </View>
-                <View>
-                  <Text style={styles.recentTitle}>Recent Material Bills</Text>
-                  <Text style={styles.recentSubtitle}>Latest 5 material entries</Text>
+              <View style={styles.recentHeaderRow}>
+                <View style={styles.recentHeaderLeft}>
+                  <View style={styles.recentHeaderIcon}>
+                    <AppIcon name="time-outline" size={17} color="#D97706" />
+                  </View>
+                  <View>
+                    <Text style={styles.recentTitle}>Recent Material Bills</Text>
+                    <Text style={styles.recentSubtitle}>Latest 5 material entries</Text>
+                  </View>
                 </View>
               </View>
-            </View>
 
-            {recentMaterialBills.length === 0 ? (
-              <View style={styles.emptyStateBox}>
-                <AppIcon name="cube-outline" size={26} color="#94A3B8" />
-                <Text style={styles.emptyStateTitle}>No material bills yet</Text>
-                <Text style={styles.emptyStateSubtitle}>
-                  Your latest material bills will appear here
-                </Text>
-              </View>
-            ) : (
-              <View style={styles.recentList}>
-                {recentMaterialBills.map((entry) => {
-                  const sId = entry.site_id || entry.siteId;
-                  const sName = data.sites.find((s) => s.id === sId)?.name || 'Site';
-                  const supplier = entry.party || 'Material Supplier';
-                  const isDue = (entry.mode || 'RECORD') === 'RECORD';
-                  const modeVisual = getPaymentModeVisual(entry.mode);
-                  const rawDateStr = String(entry.date || '').slice(0, 10);
-                  let dateLabel = rawDateStr;
-                  if (/^\d{4}-\d{2}-\d{2}$/.test(rawDateStr)) {
-                    const [dy, dm, dd] = rawDateStr.split('-').map(Number);
-                    dateLabel = new Date(dy, dm - 1, dd).toLocaleDateString('en-GB', {
-                      day: '2-digit',
-                      month: 'short',
-                      year: 'numeric',
-                    });
-                  }
+              {recentMaterialBills.length === 0 ? (
+                <View style={styles.emptyStateBox}>
+                  <AppIcon name="cube-outline" size={26} color="#94A3B8" />
+                  <Text style={styles.emptyStateTitle}>No material bills yet</Text>
+                  <Text style={styles.emptyStateSubtitle}>
+                    Your latest material bills will appear here
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.recentList}>
+                  {recentMaterialBills.map((entry) => {
+                    const sId = entry.site_id || entry.siteId;
+                    const sName = data.sites.find((s) => s.id === sId)?.name || 'Site';
+                    const supplier = entry.party || 'Material Supplier';
+                    const isDue = (entry.mode || 'RECORD') === 'RECORD';
+                    const modeVisual = getPaymentModeVisual(entry.mode);
+                    const rawDateStr = String(entry.date || '').slice(0, 10);
+                    let dateLabel = rawDateStr;
+                    if (/^\d{4}-\d{2}-\d{2}$/.test(rawDateStr)) {
+                      const [dy, dm, dd] = rawDateStr.split('-').map(Number);
+                      dateLabel = new Date(dy, dm - 1, dd).toLocaleDateString('en-GB', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                      });
+                    }
 
-                  const invoiceLabel = entry.reference
-                    ? String(entry.reference).replace(/\[doc:[^\]]+\]/g, '').trim()
-                    : '';
+                    const invoiceLabel = entry.reference
+                      ? String(entry.reference).replace(/\[doc:[^\]]+\]/g, '').trim()
+                      : '';
 
-                  return (
-                    <View key={entry.id} style={styles.recentItemCard}>
-                      <View style={styles.recentTopRow}>
-                        <View style={styles.recentTopLeft}>
-                          <Text style={styles.recentItemName} numberOfLines={1}>
-                            {supplier}
-                            <Text style={styles.recentItemSite}> · {sName}</Text>
-                          </Text>
-                          <View style={styles.recentMetaRow}>
-                            <View style={styles.recentDatePill}>
-                              <Text style={styles.recentItemDate}>{dateLabel}</Text>
-                            </View>
-                            {invoiceLabel ? (
-                              <View style={styles.recentInvPill}>
-                                <Text style={styles.recentInvText} numberOfLines={1}>
-                                  #{invoiceLabel}
-                                </Text>
+                    return (
+                      <View key={entry.id} style={styles.recentItemCard}>
+                        <View style={styles.recentTopRow}>
+                          <View style={styles.recentTopLeft}>
+                            <Text style={styles.recentItemName} numberOfLines={1}>
+                              {supplier}
+                              <Text style={styles.recentItemSite}> · {sName}</Text>
+                            </Text>
+                            <View style={styles.recentMetaRow}>
+                              <View style={styles.recentDatePill}>
+                                <Text style={styles.recentItemDate}>{dateLabel}</Text>
                               </View>
-                            ) : null}
+                              {invoiceLabel ? (
+                                <View style={styles.recentInvPill}>
+                                  <Text style={styles.recentInvText} numberOfLines={1}>
+                                    #{invoiceLabel}
+                                  </Text>
+                                </View>
+                              ) : null}
+                            </View>
                           </View>
-                        </View>
 
-                        <View style={styles.recentItemRight}>
-                          <Text style={styles.recentItemAmount}>{money(entry.amount)}</Text>
-                          <View
-                            style={[
-                              styles.modeBadge,
-                              isDue
-                                ? { backgroundColor: '#FEF3C7', borderColor: '#FDE68A' }
-                                : { backgroundColor: modeVisual.bg, borderColor: modeVisual.border },
-                            ]}
-                          >
-                            <Text
+                          <View style={styles.recentItemRight}>
+                            <Text style={styles.recentItemAmount}>{money(entry.amount)}</Text>
+                            <View
                               style={[
-                                styles.modeBadgeText,
-                                { color: isDue ? '#B45309' : modeVisual.color },
+                                styles.modeBadge,
+                                isDue
+                                  ? { backgroundColor: '#FEF3C7', borderColor: '#FDE68A' }
+                                  : { backgroundColor: modeVisual.bg, borderColor: modeVisual.border },
                               ]}
                             >
-                              {isDue ? 'Due / Credit' : modeVisual.label}
-                            </Text>
+                              <Text
+                                style={[
+                                  styles.modeBadgeText,
+                                  { color: isDue ? '#B45309' : modeVisual.color },
+                                ]}
+                              >
+                                {isDue ? 'Due / Credit' : modeVisual.label}
+                              </Text>
+                            </View>
                           </View>
                         </View>
                       </View>
-                    </View>
-                  );
-                })}
-              </View>
-            )}
+                    );
+                  })}
+                </View>
+              )}
             </Card>
           )}
         </View>
@@ -1455,7 +1570,7 @@ export function MaterialBillPage({
                   const commSub =
                     ct !== 'NONE' && cv > 0
                       ? `Comm: ${ct === 'PERCENT' ? `${cv}%` : money(cv)} (${cd === 'PAY' ? 'Pay' : 'Rec'})`
-                      : sup.shop_name || sup.shopName || '';
+                      : '';
                   return (
                     <Pressable
                       key={sup.id}
@@ -1913,22 +2028,23 @@ const styles = StyleSheet.create({
   commissionStrip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 7,
     backgroundColor: '#FFFBEB',
     borderWidth: 1,
     borderColor: '#FDE68A',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
+    borderRadius: 9,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
     ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
   },
   commissionStripMuted: {
     backgroundColor: '#F8FAFC',
     borderColor: '#E2E8F0',
-    opacity: 0.75,
+    opacity: 0.78,
   },
-  commissionTitle: { fontSize: 12.5, fontWeight: '700', color: '#92400E' },
-  commissionSub: { fontSize: 11, color: '#B45309', marginTop: 1 },
+  commissionTitle: { flex: 1, fontSize: 12, fontWeight: '700', color: '#92400E' },
+  commissionAmtText: { fontSize: 12.5, fontWeight: '800', color: '#B45309' },
+  commissionSkippedText: { fontSize: 11, fontWeight: '600', color: '#64748B' },
   invoiceItemsSection: {
     gap: 6,
   },

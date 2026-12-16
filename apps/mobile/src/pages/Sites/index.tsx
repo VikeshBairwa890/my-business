@@ -228,7 +228,7 @@ export function SitesPage({
                     ]}
                     accessibilityLabel="Edit site details"
                   >
-                    <AppIcon name="pencil" size={13} color="#334155" />
+                    <AppIcon name="pencil" size={11} color="#334155" />
                   </Pressable>
                 </View>
               </View>
@@ -1444,9 +1444,9 @@ const styles = StyleSheet.create({
   editSiteBtn: {
     alignItems: 'center',
     justifyContent: 'center',
-    width: 28,
-    height: 28,
-    borderRadius: 7,
+    width: 20,
+    height: 20,
+    borderRadius: 6,
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: '#E2E8F0',

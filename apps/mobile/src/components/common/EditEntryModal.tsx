@@ -22,6 +22,7 @@ const MODES = ['CASH', 'UPI', 'BANK', 'CHEQUE', 'ONLINE', 'RECORD'];
 
 export interface EditEntryValues {
   site_id: string;
+  supplier_id?: string | null;
   amount: number;
   date: string;
   description: string;

@@ -200,7 +200,7 @@ export function KhataDetailPage({
             accessibilityLabel="Edit Person"
             hitSlop={6}
           >
-            <AppIcon name="pencil" size={13} color={Colors.primary} />
+            <AppIcon name="pencil" size={11} color={Colors.primary} />
           </Pressable>
         }
       />
@@ -568,9 +568,9 @@ const styles = StyleSheet.create({
     resizeMode: 'cover',
   },
   headerEditIconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
+    width: 20,
+    height: 20,
+    borderRadius: 6,
     backgroundColor: '#EFF6FF',
     borderWidth: 1,
     borderColor: '#DBEAFE',

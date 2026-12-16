@@ -628,12 +628,12 @@ function MainApp() {
           const entries = prev.entries.map((e) =>
             e.id === targetId
               ? (rec ? { ...e, ...rec } : {
-                  ...e,
-                  voided_at: nowIso,
-                  voidedAt: nowIso,
-                  void_reason: transformedData?.reason || 'Voided by user',
-                  voidReason: transformedData?.reason || 'Voided by user',
-                })
+                ...e,
+                voided_at: nowIso,
+                voidedAt: nowIso,
+                void_reason: transformedData?.reason || 'Voided by user',
+                voidReason: transformedData?.reason || 'Voided by user',
+              })
               : e
           );
           nextSnap = { ...prev, entries };

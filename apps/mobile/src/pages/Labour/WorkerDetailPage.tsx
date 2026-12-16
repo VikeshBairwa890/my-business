@@ -215,7 +215,7 @@ export function WorkerDetailPage({
                     style={({ pressed }) => [styles.heroEditBtn, pressed && { opacity: 0.75 }]}
                     accessibilityLabel={`Edit ${worker.name}`}
                   >
-                    <AppIcon name="pencil" size={13} color="#1D4ED8" />
+                    <AppIcon name="pencil" size={11} color="#1D4ED8" />
                   </Pressable>
                 ) : null}
               </View>
@@ -496,9 +496,9 @@ const styles = StyleSheet.create({
   heroNameRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   heroName: { flex: 1, minWidth: 0, fontSize: 19, fontWeight: '900', color: '#0F172A', letterSpacing: -0.4 },
   heroEditBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
+    width: 20,
+    height: 20,
+    borderRadius: 6,
     backgroundColor: '#EFF6FF',
     borderWidth: 1,
     borderColor: '#BFDBFE',

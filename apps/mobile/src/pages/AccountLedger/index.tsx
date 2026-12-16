@@ -42,6 +42,7 @@ interface CleanLedgerEntry {
   badgeText: string;
   badgeBg: string;
   badgeColor: string;
+  invoiceRef?: string;
   mode?: string;
   sitePartyLine: string;
   narration: string;
@@ -107,7 +108,10 @@ function CleanEntryList({
   return (
     <View style={styles.listStack}>
       {rows.map((item) => {
-        const editHandler = onLongPressMaterial || onEditEntry;
+        const editHandler =
+          item.rawEntry.kind === 'MATERIAL' && onLongPressMaterial
+            ? onLongPressMaterial
+            : onEditEntry;
         return (
           <Card key={item.id} style={styles.entryCard}>
             <View style={styles.entryTopRow}>
@@ -122,6 +126,11 @@ function CleanEntryList({
                       {item.badgeText}
                     </Text>
                   </View>
+                  {item.invoiceRef ? (
+                    <View style={styles.modeTag}>
+                      <Text style={styles.modeTagText}>#{item.invoiceRef}</Text>
+                    </View>
+                  ) : null}
                 </View>
               </View>
 
@@ -136,24 +145,26 @@ function CleanEntryList({
                   </View>
                 ) : null}
               </View>
-            </View>
-
-            <View style={styles.narrationRow}>
-              <View style={styles.narrationBox}>
-                <Text style={styles.narrationText} numberOfLines={3}>
-                  {item.narration}
-                </Text>
-              </View>
               {editHandler ? (
                 <Pressable
                   onPress={() => editHandler(item.rawEntry)}
                   hitSlop={6}
-                  style={({ pressed }) => [styles.entryEditBtn, pressed && { opacity: 0.75 }]}
+                  style={({ pressed }) => [styles.entryEditBtn, { marginLeft: 4 }, pressed && { opacity: 0.75 }]}
                 >
-                  <AppIcon name="pencil" size={13} color="#1D4ED8" />
+                  <AppIcon name="pencil" size={11} color="#1D4ED8" />
                 </Pressable>
               ) : null}
             </View>
+
+            {item.narration ? (
+              <View style={styles.narrationRow}>
+                <View style={styles.narrationBox}>
+                  <Text style={styles.narrationText} numberOfLines={3}>
+                    {item.narration}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
           </Card>
         );
       })}
@@ -235,7 +246,10 @@ export function AccountLedgerPage({
         const siteName = siteMap.get(e.site_id) || 'Work Site';
         const wName = e.worker_id ? workerMap.get(e.worker_id)?.name : null;
         const person = wName || e.party || '';
-        const narration = formatReadableNarration(e.description, entryLabels[e.kind] || e.kind);
+        const narration =
+          e.kind === 'SUPPLIER_PAYMENT'
+            ? ''
+            : formatReadableNarration(e.description, entryLabels[e.kind] || e.kind);
         const cleanRef = e.reference ? String(e.reference).replace(/\[doc:[^\]]+\]/g, '').trim() : '';
 
         return {
@@ -245,9 +259,10 @@ export function AccountLedgerPage({
           badgeText: isIn ? 'Received' : 'Paid',
           badgeBg: isIn ? '#DCFCE7' : '#FEE2E2',
           badgeColor: isIn ? '#15803D' : '#DC2626',
+          invoiceRef: cleanRef || undefined,
           mode: e.mode || 'CASH',
           sitePartyLine: person ? `${siteName} • ${person}` : siteName,
-          narration: cleanRef ? `${narration} • Ref: ${cleanRef}` : narration,
+          narration,
           amount: amt,
           amountPrefix: isIn ? '+' : '-',
           amountColor: isIn ? '#15803D' : '#DC2626',
@@ -363,18 +378,24 @@ export function AccountLedgerPage({
 
   // 3. Supplier / Material Ledger List
   const supplierLedgerList = useMemo(() => {
+    const supplierNameById = new Map<string, string>();
+    for (const s of data.suppliers || []) {
+      if (s?.id && s?.name) supplierNameById.set(s.id, String(s.name).trim());
+    }
+
     const materialBills = activeEntries.filter((e) => e.kind === 'MATERIAL');
     const billIdToKey = new Map<string, string>();
     const groups = new Map<
       string,
-      { key: string; name: string; billed: number; paid: number; billsCount: number }
+      { key: string; name: string; billed: number; paid: number; commNet: number; billsCount: number }
     >();
 
     for (const b of materialBills) {
-      const partyName = String(b.party || '').trim() || 'General Material';
+      const sId = b.supplier_id || b.supplierId;
+      const partyName = (sId ? supplierNameById.get(sId) : '') || String(b.party || '').trim() || 'General Material';
       const key = partyName.toLowerCase();
       billIdToKey.set(b.id, key);
-      const prev = groups.get(key) || { key, name: partyName, billed: 0, paid: 0, billsCount: 0 };
+      const prev = groups.get(key) || { key, name: partyName, billed: 0, paid: 0, commNet: 0, billsCount: 0 };
       prev.billed += Number(b.amount || 0);
       prev.billsCount += 1;
       groups.set(key, prev);
@@ -382,37 +403,61 @@ export function AccountLedgerPage({
 
     for (const p of activeEntries) {
       if (p.kind !== 'SUPPLIER_PAYMENT') continue;
+      const sId = p.supplier_id || p.supplierId;
       const linkedKey = p.linked_entry_id ? billIdToKey.get(p.linked_entry_id) : undefined;
-      const fallbackKey = String(p.party || '').trim().toLowerCase();
+      const supName = sId ? supplierNameById.get(sId) : '';
+      const fallbackKey = (supName || String(p.party || '').trim()).toLowerCase();
       const targetKey = linkedKey || (groups.has(fallbackKey) ? fallbackKey : undefined);
       if (targetKey && groups.has(targetKey)) {
         groups.get(targetKey)!.paid += Number(p.amount || 0);
       }
     }
 
+    for (const c of activeEntries) {
+      if (c.kind !== 'COMMISSION') continue;
+      const sId = c.supplier_id || c.supplierId;
+      const partyName = (sId ? supplierNameById.get(sId) : '') || String(c.party || '').trim();
+      if (!partyName) continue;
+      const key = partyName.toLowerCase();
+      const prev = groups.get(key) || { key, name: partyName, billed: 0, paid: 0, commNet: 0, billsCount: 0 };
+      const amt = Number(c.amount || 0);
+      const dir = String(c.commission_direction || c.commissionDirection || 'RECEIVE').toUpperCase();
+      prev.commNet += dir === 'PAY' ? amt : -amt;
+      groups.set(key, prev);
+    }
+
     const arr = Array.from(groups.values()).map((g) => ({
       ...g,
-      pending: Math.max(0, g.billed - g.paid),
+      pending: Math.max(0, g.billed - g.paid + g.commNet),
     }));
     arr.sort((a, b) => b.pending - a.pending || b.billed - a.billed);
 
     if (!query) return arr;
     return arr.filter((g) => g.name.toLowerCase().includes(query));
-  }, [activeEntries, query]);
+  }, [activeEntries, data.suppliers, query]);
 
   // 3b. Selected Supplier Detail Rows
   const selectedSupplierRows = useMemo<CleanLedgerEntry[]>(() => {
     if (!selectedSupplierKey) return [];
+    const supplierNameById = new Map<string, string>();
+    for (const s of data.suppliers || []) {
+      if (s?.id && s?.name) supplierNameById.set(s.id, String(s.name).trim());
+    }
+    const resolveSupKey = (e: Row) => {
+      const sId = e.supplier_id || e.supplierId;
+      const byId = sId ? supplierNameById.get(sId) : '';
+      return (byId || String(e.party || '').trim() || 'General Material').toLowerCase();
+    };
+
     const matchingBillIds = new Set<string>();
-    const combined: Array<Row & { __isBill: boolean }> = [];
+    const combined: Array<Row & { __rowType: 'BILL' | 'PAYMENT' | 'COMMISSION' }> = [];
 
     for (const e of activeEntries) {
       if (e.kind !== 'MATERIAL') continue;
-      const pKey = (String(e.party || '').trim() || 'General Material').toLowerCase();
-      if (pKey === selectedSupplierKey) {
+      if (resolveSupKey(e) === selectedSupplierKey) {
         matchingBillIds.add(e.id);
         if (matchesDateFilter(e.date, customFrom, customTo)) {
-          combined.push({ ...e, __isBill: true });
+          combined.push({ ...e, __rowType: 'BILL' });
         }
       }
     }
@@ -420,10 +465,16 @@ export function AccountLedgerPage({
     for (const e of activeEntries) {
       if (e.kind !== 'SUPPLIER_PAYMENT') continue;
       const matchesLinked = e.linked_entry_id && matchingBillIds.has(e.linked_entry_id);
-      const matchesParty =
-        !e.linked_entry_id && String(e.party || '').trim().toLowerCase() === selectedSupplierKey;
+      const matchesParty = !e.linked_entry_id && resolveSupKey(e) === selectedSupplierKey;
       if ((matchesLinked || matchesParty) && matchesDateFilter(e.date, customFrom, customTo)) {
-        combined.push({ ...e, __isBill: false });
+        combined.push({ ...e, __rowType: 'PAYMENT' });
+      }
+    }
+
+    for (const e of activeEntries) {
+      if (e.kind !== 'COMMISSION') continue;
+      if (resolveSupKey(e) === selectedSupplierKey && matchesDateFilter(e.date, customFrom, customTo)) {
+        combined.push({ ...e, __rowType: 'COMMISSION' });
       }
     }
 
@@ -432,27 +483,40 @@ export function AccountLedgerPage({
       .map((e) => {
         const amt = Number(e.amount || 0);
         const siteName = siteMap.get(e.site_id) || 'Work Site';
-        const narration = formatReadableNarration(
-          e.description,
-          e.__isBill ? 'Material Bill' : 'Bill Payment'
-        );
+        const sId = e.supplier_id || e.supplierId;
+        const partyName = (sId ? supplierNameById.get(sId) : '') || String(e.party || '').trim();
+        const cleanRef = e.reference ? String(e.reference).replace(/\[doc:[^\]]+\]/g, '').trim() : '';
+        const billTitle = partyName ? `${partyName} · ${siteName}` : siteName;
+        const isBill = e.__rowType === 'BILL';
+        const isComm = e.__rowType === 'COMMISSION';
+        const commPay =
+          isComm &&
+          String(e.commission_direction || e.commissionDirection || 'RECEIVE').toUpperCase() === 'PAY';
+
         return {
           id: e.id,
           rawEntry: e,
           date: formatDateLabel(e.date),
-          badgeText: e.__isBill ? 'Material Bill' : 'Bill Paid',
-          badgeBg: e.__isBill ? '#FEF3C7' : '#DCFCE7',
-          badgeColor: e.__isBill ? '#B45309' : '#15803D',
-          mode: e.mode || (e.__isBill ? 'BILL' : 'CASH'),
-          sitePartyLine: siteName,
-          narration,
+          badgeText: isBill
+            ? 'Material Bill'
+            : isComm
+              ? commPay
+                ? 'Comm (Pay +)'
+                : 'Comm (Rec -)'
+              : 'Bill Paid',
+          badgeBg: isBill ? '#FEF3C7' : isComm ? '#EFF6FF' : '#DCFCE7',
+          badgeColor: isBill ? '#B45309' : isComm ? '#1D4ED8' : '#15803D',
+          invoiceRef: isBill && cleanRef ? cleanRef : undefined,
+          mode: e.mode || (isBill ? 'BILL' : isComm ? 'RECORD' : 'CASH'),
+          sitePartyLine: billTitle,
+          narration: '',
           amount: amt,
-          amountPrefix: e.__isBill ? '' : '-',
-          amountColor: e.__isBill ? '#B45309' : '#15803D',
-          amountSubLabel: e.__isBill ? 'Bill Added' : 'Paid to Supplier',
+          amountPrefix: isBill ? '' : isComm ? (commPay ? '+' : '-') : '-',
+          amountColor: isBill ? '#B45309' : isComm ? (commPay ? '#DC2626' : '#0284C7') : '#15803D',
+          amountSubLabel: isBill ? 'Bill Added' : isComm ? 'Commission' : 'Paid to Supplier',
         };
       });
-  }, [selectedSupplierKey, activeEntries, siteMap, customFrom, customTo]);
+  }, [selectedSupplierKey, activeEntries, data.suppliers, siteMap, customFrom, customTo]);
 
   // 4. Payments Rows
   const paymentRows = useMemo<CleanLedgerEntry[]>(() => {
@@ -469,7 +533,11 @@ export function AccountLedgerPage({
         const isIn = e.kind === 'RECEIPT';
         const siteName = siteMap.get(e.site_id) || 'Work Site';
         const person = e.worker_id ? workerMap.get(e.worker_id)?.name : e.party;
-        const narration = extractPaymentNarration(e.description, entryLabels[e.kind] || 'Payment');
+        const cleanRef = e.reference ? String(e.reference).replace(/\[doc:[^\]]+\]/g, '').trim() : '';
+        const narration =
+          e.kind === 'SUPPLIER_PAYMENT'
+            ? ''
+            : extractPaymentNarration(e.description, entryLabels[e.kind] || 'Payment');
 
         return {
           id: e.id,
@@ -478,6 +546,7 @@ export function AccountLedgerPage({
           badgeText: isIn ? 'Received' : 'Paid',
           badgeBg: isIn ? '#DCFCE7' : '#FEE2E2',
           badgeColor: isIn ? '#15803D' : '#DC2626',
+          invoiceRef: cleanRef || undefined,
           mode: e.mode || 'CASH',
           sitePartyLine: person ? `${siteName} • ${person}` : siteName,
           narration,
@@ -1628,8 +1697,8 @@ const styles = StyleSheet.create({
     borderColor: '#F1F5F9',
   },
   entryEditBtn: {
-    width: 24,
-    height: 24,
+    width: 20,
+    height: 20,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#EFF6FF',

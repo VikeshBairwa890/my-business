@@ -106,14 +106,20 @@ export function SuppliersPage({
         supplier={editingSupplier || undefined}
         busy={busy}
         onBack={() => {
+          const wasEditing = Boolean(editingSupplier);
           setEditingSupplier(null);
-          onBackToList();
+          if (!wasEditing) {
+            onBackToList();
+          }
         }}
         onSave={async (vals, id) => {
+          const wasEditing = Boolean(editingSupplier);
           const ok = await onSaveSupplier(vals, id);
           if (ok) {
             setEditingSupplier(null);
-            onBackToList();
+            if (!wasEditing) {
+              onBackToList();
+            }
           }
           return ok;
         }}
@@ -227,7 +233,7 @@ export function SuppliersPage({
               <AppIcon name="storefront-outline" size={34} color="#CBD5E1" />
               <Text style={styles.emptyTitle}>No suppliers or agents yet</Text>
               <Text style={styles.emptySub}>
-                Tap "Add Supplier" above to add dukandaars or brokers and track +/- payments & commission
+                Tap "Add Supplier" above to add suppliers or brokers and track payments & commission
               </Text>
             </View>
           ) : (
@@ -262,19 +268,6 @@ export function SuppliersPage({
                       <Text style={styles.rowName} numberOfLines={1}>
                         {s.name}
                       </Text>
-                      <Text style={styles.rowMeta} numberOfLines={1}>
-                        {[
-                          s.category === 'AGENT'
-                            ? 'Agent / Broker'
-                            : s.category === 'BOTH'
-                              ? 'Supplier & Agent'
-                              : 'Material Supplier',
-                          s.shop_name || s.shopName,
-                          commLabel,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </Text>
                     </View>
 
                     <View style={styles.rowRight}>
@@ -294,16 +287,6 @@ export function SuppliersPage({
                           {bal > 0 ? 'To Pay' : bal < 0 ? 'To Receive' : 'Settled'}
                         </Text>
                       </View>
-                      <Pressable
-                        onPress={(e) => {
-                          e.stopPropagation?.();
-                          setEditingSupplier(s);
-                        }}
-                        style={styles.editIconBtn}
-                        hitSlop={6}
-                      >
-                        <AppIcon name="pencil" size={13} color="#475569" />
-                      </Pressable>
                     </View>
                   </Pressable>
                 );
@@ -408,9 +391,9 @@ const styles = StyleSheet.create({
   rowBalance: { fontSize: 14, fontWeight: '800' },
   rowBalLabel: { fontSize: 10.5, fontWeight: '600', color: '#64748B' },
   editIconBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
+    width: 20,
+    height: 20,
+    borderRadius: 6,
     backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',

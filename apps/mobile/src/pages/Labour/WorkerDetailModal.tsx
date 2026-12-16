@@ -607,7 +607,7 @@ export function WorkerDetailModal({
                 pressed && { opacity: 0.8 },
               ]}
             >
-              <AppIcon name="pencil" size={13} color="#334155" />
+              <AppIcon name="pencil" size={11} color="#334155" />
             </Pressable>
 
             <Pressable

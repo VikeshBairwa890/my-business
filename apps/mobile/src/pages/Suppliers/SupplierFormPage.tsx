@@ -212,12 +212,19 @@ export function SupplierFormPage({
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
+          {/* Card 1: Basic Details */}
           <View style={styles.formCard}>
-            {/* Name & Phone */}
+            <View style={styles.cardHeader}>
+              <View style={[styles.cardIconBox, { backgroundColor: '#EFF6FF' }]}>
+                <AppIcon name="person-outline" size={14} color="#1D4ED8" />
+              </View>
+              <Text style={styles.cardTitle}>Basic Details</Text>
+            </View>
+
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>Full Name *</Text>
               <View style={styles.inputBox}>
-                <AppIcon name="person-outline" size={16} color="#64748B" />
+                <AppIcon name="person-outline" size={15} color="#94A3B8" />
                 <TextInput
                   value={name}
                   onChangeText={setName}
@@ -228,23 +235,39 @@ export function SupplierFormPage({
               </View>
             </View>
 
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Mobile Number</Text>
-              <View style={styles.inputBox}>
-                <AppIcon name="call-outline" size={16} color="#64748B" />
-                <TextInput
-                  value={phone}
-                  onChangeText={(val) => setPhone(val.replace(/[^\d+]/g, '').slice(0, 13))}
-                  placeholder="10-digit mobile number (optional)"
-                  placeholderTextColor="#94A3B8"
-                  keyboardType="phone-pad"
-                  maxLength={13}
-                  style={styles.textInput}
-                />
+            <View style={styles.twoColRow}>
+              <View style={[styles.fieldGroup, { flex: 1 }]}>
+                <Text style={styles.fieldLabel}>Mobile Number</Text>
+                <View style={styles.inputBox}>
+                  <AppIcon name="call-outline" size={15} color="#94A3B8" />
+                  <TextInput
+                    value={phone}
+                    onChangeText={(val) => setPhone(val.replace(/[^\d+]/g, '').slice(0, 13))}
+                    placeholder="10-digit mobile"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="phone-pad"
+                    maxLength={13}
+                    style={styles.textInput}
+                  />
+                </View>
+              </View>
+
+              <View style={[styles.fieldGroup, { flex: 1 }]}>
+                <Text style={styles.fieldLabel}>Shop / Firm Name</Text>
+                <View style={styles.inputBox}>
+                  <AppIcon name="business-outline" size={15} color="#94A3B8" />
+                  <TextInput
+                    value={shopName}
+                    onChangeText={setShopName}
+                    onFocus={() => scrollInputIntoView(140)}
+                    placeholder="Optional"
+                    placeholderTextColor="#94A3B8"
+                    style={styles.textInput}
+                  />
+                </View>
               </View>
             </View>
 
-            {/* Category Pills */}
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>Role / Category</Text>
               <View style={styles.pillsRow}>
@@ -258,8 +281,8 @@ export function SupplierFormPage({
                     >
                       <AppIcon
                         name={c.icon as any}
-                        size={14}
-                        color={selected ? '#1D4ED8' : '#64748B'}
+                        size={13}
+                        color={selected ? '#FFFFFF' : '#64748B'}
                       />
                       <Text style={[styles.pillText, selected && styles.pillTextActive]}>
                         {c.label}
@@ -269,77 +292,76 @@ export function SupplierFormPage({
                 })}
               </View>
             </View>
+          </View>
 
-            {/* Shop / Firm Name */}
+          {/* Card 2: Opening Balance */}
+          <View style={styles.formCard}>
+            <View style={styles.cardHeader}>
+              <View style={[styles.cardIconBox, { backgroundColor: '#ECFDF5' }]}>
+                <AppIcon name="wallet-outline" size={14} color="#059669" />
+              </View>
+              <Text style={styles.cardTitle}>Opening Balance (Optional)</Text>
+            </View>
+
+            <View style={styles.pillsRow}>
+              <Pressable
+                onPress={() => setOpeningDir('PAYABLE')}
+                style={[
+                  styles.pillBtn,
+                  openingDir === 'PAYABLE' && styles.pillPayActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.pillText,
+                    openingDir === 'PAYABLE' && { color: '#DC2626', fontWeight: '700' },
+                  ]}
+                >
+                  To Pay
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setOpeningDir('RECEIVABLE')}
+                style={[
+                  styles.pillBtn,
+                  openingDir === 'RECEIVABLE' && styles.pillRecActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.pillText,
+                    openingDir === 'RECEIVABLE' && { color: '#15803D', fontWeight: '700' },
+                  ]}
+                >
+                  To Receive
+                </Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.inputBox}>
+              <Text style={styles.prefixText}>₹</Text>
+              <TextInput
+                value={openingRupees}
+                onChangeText={(v) => setOpeningRupees(sanitizeAmountInput(v))}
+                onFocus={() => scrollInputIntoView(220)}
+                placeholder="0"
+                keyboardType="decimal-pad"
+                placeholderTextColor="#94A3B8"
+                style={styles.textInput}
+              />
+            </View>
+          </View>
+
+          {/* Card 3: Commission, Notes & Status */}
+          <View style={styles.formCard}>
+            <View style={styles.cardHeader}>
+              <View style={[styles.cardIconBox, { backgroundColor: '#FEF3C7' }]}>
+                <AppIcon name="pricetag-outline" size={14} color="#D97706" />
+              </View>
+              <Text style={styles.cardTitle}>Commission & Notes</Text>
+            </View>
+
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Shop / Firm Name (Optional)</Text>
-              <View style={styles.inputBox}>
-                <AppIcon name="business-outline" size={16} color="#64748B" />
-                <TextInput
-                  value={shopName}
-                  onChangeText={setShopName}
-                  onFocus={() => scrollInputIntoView(140)}
-                  placeholder="e.g. Balaji Cement Traders"
-                  placeholderTextColor="#94A3B8"
-                  style={styles.textInput}
-                />
-              </View>
-            </View>
-
-            {/* Opening Balance (+ To Pay / - To Receive) */}
-            <View style={styles.sectionBox}>
-              <Text style={styles.fieldLabel}>Opening Balance (Optional)</Text>
-              <View style={styles.pillsRow}>
-                <Pressable
-                  onPress={() => setOpeningDir('PAYABLE')}
-                  style={[
-                    styles.pillBtn,
-                    openingDir === 'PAYABLE' && styles.pillPayActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.pillText,
-                      openingDir === 'PAYABLE' && { color: '#DC2626', fontWeight: '700' },
-                    ]}
-                  >
-                    To Pay (Dena +)
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => setOpeningDir('RECEIVABLE')}
-                  style={[
-                    styles.pillBtn,
-                    openingDir === 'RECEIVABLE' && styles.pillRecActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.pillText,
-                      openingDir === 'RECEIVABLE' && { color: '#15803D', fontWeight: '700' },
-                    ]}
-                  >
-                    To Receive (Lena -)
-                  </Text>
-                </Pressable>
-              </View>
-
-              <View style={styles.inputBox}>
-                <Text style={styles.prefixText}>₹</Text>
-                <TextInput
-                  value={openingRupees}
-                  onChangeText={(v) => setOpeningRupees(sanitizeAmountInput(v))}
-                  onFocus={() => scrollInputIntoView(220)}
-                  placeholder="0"
-                  keyboardType="decimal-pad"
-                  placeholderTextColor="#94A3B8"
-                  style={styles.textInput}
-                />
-              </View>
-            </View>
-
-            {/* Default Commission Rule */}
-            <View style={styles.sectionBox}>
               <Text style={styles.fieldLabel}>Commission Rule (Optional)</Text>
               <View style={styles.pillsRow}>
                 {COMMISSION_TYPES.map((ct) => {
@@ -359,7 +381,7 @@ export function SupplierFormPage({
               </View>
 
               {commissionType !== 'NONE' ? (
-                <>
+                <View style={{ gap: 8, marginTop: 4 }}>
                   <View style={styles.pillsRow}>
                     <Pressable
                       onPress={() => setCommissionDirection('RECEIVE')}
@@ -417,11 +439,10 @@ export function SupplierFormPage({
                       style={styles.textInput}
                     />
                   </View>
-                </>
+                </View>
               ) : null}
             </View>
 
-            {/* Notes */}
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>Notes (Optional)</Text>
               <View style={styles.inputBox}>
@@ -436,7 +457,6 @@ export function SupplierFormPage({
               </View>
             </View>
 
-            {/* Active Status (Edit Mode) */}
             {isEdit ? (
               <View style={styles.switchRow}>
                 <View>
@@ -488,62 +508,72 @@ const styles = StyleSheet.create({
   scrollContent: {
     padding: 14,
     paddingBottom: 32,
+    gap: 12,
     maxWidth: 680,
     width: '100%',
     alignSelf: 'center',
   },
   formCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    padding: 16,
-    gap: 14,
+    padding: 14,
+    gap: 12,
   },
-  fieldGroup: { gap: 6 },
-  fieldLabel: { fontSize: 12, fontWeight: '700', color: '#334155' },
-  inputBox: {
-    height: 44,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-    borderRadius: 10,
+  cardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
     gap: 8,
+    paddingBottom: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
   },
-  prefixText: { fontSize: 15, fontWeight: '800', color: '#2563EB' },
+  cardIconBox: {
+    width: 26,
+    height: 26,
+    borderRadius: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardTitle: { fontSize: 13.5, fontWeight: '800', color: '#0F172A' },
+  twoColRow: { flexDirection: 'row', gap: 10 },
+  fieldGroup: { gap: 5 },
+  fieldLabel: { fontSize: 11.5, fontWeight: '700', color: '#475569' },
+  inputBox: {
+    height: 40,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 9,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    gap: 7,
+  },
+  prefixText: { fontSize: 14, fontWeight: '800', color: '#2563EB' },
   textInput: {
     flex: 1,
-    height: 40,
-    fontSize: 14,
+    height: 36,
+    fontSize: 13.5,
     fontWeight: '600',
     color: '#0F172A',
     padding: 0,
     ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : {}),
   },
-  sectionBox: {
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 12,
-    padding: 12,
-    gap: 10,
-  },
   pillsRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 7,
     flexWrap: 'wrap',
   },
   pillBtn: {
     flex: 1,
-    minWidth: 92,
-    height: 36,
-    borderRadius: 9,
-    backgroundColor: '#FFFFFF',
+    minWidth: 88,
+    height: 34,
+    borderRadius: 8,
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderColor: '#E2E8F0',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -552,7 +582,7 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
   },
   pillBtnActive: {
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#2563EB',
     borderColor: '#2563EB',
   },
   pillPayActive: {
@@ -564,12 +594,14 @@ const styles = StyleSheet.create({
     borderColor: '#86EFAC',
   },
   pillText: { fontSize: 12, fontWeight: '600', color: '#475569' },
-  pillTextActive: { color: '#1D4ED8', fontWeight: '700' },
+  pillTextActive: { color: '#FFFFFF', fontWeight: '700' },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 4,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
   },
   switchHint: { fontSize: 11.5, color: '#64748B', marginTop: 2 },
   footer: {

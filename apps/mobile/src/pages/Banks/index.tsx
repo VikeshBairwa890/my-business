@@ -660,7 +660,7 @@ export function BanksPage({
                     hitSlop={6}
                     accessibilityLabel="Edit bank account"
                   >
-                    <Ionicons name="pencil" size={13} color="#2563EB" />
+                    <Ionicons name="pencil" size={11} color="#2563EB" />
                   </Pressable>
 
                   {accounts.length > 1 ? (
@@ -1003,8 +1003,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   actionEditBtn: {
-    width: 26,
-    height: 26,
+    width: 20,
+    height: 20,
     borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',

@@ -10,6 +10,7 @@ import {
   TextInput,
   ActivityIndicator,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
 import { AppIcon } from '../../components/icons/AppIcon';
 import { TopNavBar } from '../../components/common/TopNavBar';
@@ -50,6 +51,8 @@ export function SupplierDetailPage({
   onEdit,
   onSaveEntry,
 }: SupplierDetailPageProps) {
+  const { width: winWidth } = useWindowDimensions();
+  const isNarrow = winWidth < 480;
   const summary = useMemo(
     () => supplierSummary(supplier, data.entries),
     [supplier, data.entries]
@@ -63,6 +66,8 @@ export function SupplierDetailPage({
   const [mode, setMode] = useState('CASH');
   const [notes, setNotes] = useState('');
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
+  const [openMenu, setOpenMenu] = useState<'SITE' | 'MODE' | null>(null);
+  const [ledgerFilter, setLedgerFilter] = useState<'ALL' | 'BILLS' | 'PAID' | 'COMM'>('ALL');
 
   // Commission Modal Specifics
   const [commType, setCommType] = useState<'PERCENT' | 'FIXED'>(
@@ -92,6 +97,7 @@ export function SupplierDetailPage({
     setAmountInput(balRupees > 0 ? (Number.isInteger(balRupees) ? String(balRupees) : balRupees.toFixed(2)) : '');
     setMode('CASH');
     setNotes('');
+    setOpenMenu(null);
     setActionModal('PAYMENT');
   };
 
@@ -114,6 +120,7 @@ export function SupplierDetailPage({
     const contractRupees = Number(firstSite?.contract_amount || 0) / 100;
     setCommBaseAmount(contractRupees > 0 ? String(contractRupees) : '');
     setNotes('');
+    setOpenMenu(null);
     setActionModal('COMMISSION');
   };
 
@@ -200,6 +207,15 @@ export function SupplierDetailPage({
     return sortEntriesNewestFirst(list);
   }, [data.entries, supplier.id, supplier.name]);
 
+  const filteredLedgerRows = useMemo(() => {
+    if (ledgerFilter === 'ALL') return ledgerRows;
+    return ledgerRows.filter((e) => {
+      if (ledgerFilter === 'PAID') return e.kind === 'SUPPLIER_PAYMENT';
+      if (ledgerFilter === 'COMM') return e.kind === 'COMMISSION';
+      return e.kind !== 'SUPPLIER_PAYMENT' && e.kind !== 'COMMISSION';
+    });
+  }, [ledgerRows, ledgerFilter]);
+
   const bal = summary.balance;
   const isPayable = bal > 0;
   const isReceivable = bal < 0;
@@ -218,7 +234,7 @@ export function SupplierDetailPage({
 
   const handleCall = () => {
     const cleaned = String(supplier.phone || '').replace(/[^0-9+]/g, '');
-    if (cleaned) Linking.openURL(`tel:${cleaned}`).catch(() => {});
+    if (cleaned) Linking.openURL(`tel:${cleaned}`).catch(() => { });
   };
 
   return (
@@ -229,11 +245,11 @@ export function SupplierDetailPage({
         actions={
           <Pressable
             onPress={() => onEdit(supplier)}
-            style={styles.headerEditBtn}
+            style={({ pressed }) => [styles.headerEditBtn, pressed && { opacity: 0.75 }]}
+            hitSlop={6}
             accessibilityLabel="Edit Supplier"
           >
-            <AppIcon name="pencil" size={13} color="#2563EB" />
-            <Text style={styles.headerEditText}>Edit</Text>
+            <AppIcon name="pencil" size={11} color="#2563EB" />
           </Pressable>
         }
       />
@@ -243,7 +259,7 @@ export function SupplierDetailPage({
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Hero Card */}
+        {/* Unified Profile, Balance & Actions Card */}
         <View style={styles.heroCard}>
           <View style={styles.heroTop}>
             <View style={styles.avatarBox}>
@@ -260,115 +276,130 @@ export function SupplierDetailPage({
                   {supplier.shop_name || supplier.shopName}
                 </Text>
               ) : null}
-              <View style={styles.heroBadgesRow}>
-                <View style={styles.catBadge}>
-                  <Text style={styles.catBadgeText}>
-                    {CATEGORY_LABELS[supplier.category] || 'Supplier'}
+            </View>
+            <View style={{ alignItems: 'flex-end', gap: 4, flexShrink: 0 }}>
+              <View style={styles.catBadge}>
+                <Text style={styles.catBadgeText}>
+                  {CATEGORY_LABELS[supplier.category] || 'Supplier'}
+                </Text>
+              </View>
+              {supplier.phone ? (
+                <Pressable onPress={handleCall} style={styles.phoneBadge}>
+                  <AppIcon name="call" size={11} color="#15803D" />
+                  <Text style={styles.phoneBadgeText}>{supplier.phone}</Text>
+                </Pressable>
+              ) : null}
+              {summary.opening !== 0 ? (
+                <View style={styles.openingBadge}>
+                  <Text style={styles.openingNote}>
+                    Op: {money(Math.abs(summary.opening))}
                   </Text>
                 </View>
-                {commRuleText ? (
-                  <View style={styles.commBadge}>
-                    <Text style={styles.commBadgeText}>{commRuleText}</Text>
-                  </View>
-                ) : null}
-                {supplier.phone ? (
-                  <Pressable onPress={handleCall} style={styles.phoneBadge}>
-                    <AppIcon name="call" size={11} color="#15803D" />
-                    <Text style={styles.phoneBadgeText}>{supplier.phone}</Text>
-                  </Pressable>
-                ) : null}
-              </View>
+              ) : null}
             </View>
           </View>
 
-          {/* Net Balance Highlight */}
-          <View style={[styles.balanceStrip, { backgroundColor: balBg, borderColor: balBorder }]}>
-            <View>
-              <Text style={styles.balanceLabel}>
-                {isPayable
-                  ? 'Net Payable (Dena Hai)'
-                  : isReceivable
-                    ? 'Net Receivable (Lena Hai)'
-                    : 'Account Status'}
-              </Text>
-              <Text style={[styles.balanceAmount, { color: balColor }]}>
-                {bal === 0 ? 'Settled (₹0)' : money(Math.abs(bal))}
+          {/* 4-Metric Cards (2x2 on mobile, 4-col on wide) */}
+          <View style={[styles.metricsGrid, isNarrow && styles.metricsGridNarrow]}>
+            <View style={[styles.metricCardBox, isNarrow && styles.metricCardBoxNarrow]}>
+              <Text style={styles.metricLabel} numberOfLines={1}>Total Bills</Text>
+              <Text style={[styles.metricValue, { color: '#D97706' }]} numberOfLines={1}>
+                {money(summary.billed)}
               </Text>
             </View>
-            {summary.opening !== 0 ? (
-              <Text style={styles.openingNote}>
-                Opening: {summary.opening > 0 ? `+${money(summary.opening)}` : `-${money(Math.abs(summary.opening))}`}
+            <View style={[styles.metricCardBox, isNarrow && styles.metricCardBoxNarrow]}>
+              <Text style={styles.metricLabel} numberOfLines={1}>Total Paid</Text>
+              <Text style={[styles.metricValue, { color: '#16A34A' }]} numberOfLines={1}>
+                {money(summary.paid)}
               </Text>
-            ) : null}
+            </View>
+            <View style={[styles.metricCardBox, isNarrow && styles.metricCardBoxNarrow]}>
+              <Text style={styles.metricLabel} numberOfLines={1}>Commission</Text>
+              <Text
+                style={[
+                  styles.metricValue,
+                  {
+                    color:
+                      summary.netCommission > 0
+                        ? '#DC2626'
+                        : summary.netCommission < 0
+                          ? '#15803D'
+                          : '#475569',
+                  },
+                ]}
+                numberOfLines={1}
+              >
+                {summary.netCommission === 0
+                  ? '₹0'
+                  : money(Math.abs(summary.netCommission))}
+              </Text>
+            </View>
+            <View
+              style={[
+                styles.metricCardBox,
+                isNarrow && styles.metricCardBoxNarrow,
+                { backgroundColor: balBg, borderColor: balBorder },
+              ]}
+            >
+              <Text style={[styles.metricLabel, { color: balColor }]} numberOfLines={1}>
+                {isPayable ? 'To Pay' : isReceivable ? 'To Receive' : 'Settled'}
+              </Text>
+              <Text style={[styles.metricValue, { color: balColor }]} numberOfLines={1}>
+                {bal === 0 ? '₹0' : money(Math.abs(bal))}
+              </Text>
+            </View>
           </View>
 
           {/* Quick Actions */}
           <View style={styles.quickActionRow}>
             <Pressable onPress={openPaymentModal} style={styles.payActionBtn}>
-              <AppIcon name="cash-outline" size={16} color="#FFFFFF" />
+              <AppIcon name="cash-outline" size={15} color="#FFFFFF" />
               <Text style={styles.payActionText}>Record Payment</Text>
             </Pressable>
             <Pressable onPress={openCommissionModal} style={styles.commActionBtn}>
-              <AppIcon name="pricetag-outline" size={16} color="#1D4ED8" />
-              <Text style={styles.commActionText}>+ Add Commission</Text>
+              <AppIcon name="pricetag-outline" size={15} color="#1D4ED8" />
+              <Text style={styles.commActionText}>Commission</Text>
             </Pressable>
           </View>
         </View>
 
-        {/* 4 Summary Metrics */}
-        <View style={styles.metricsCard}>
-          <View style={styles.metricItem}>
-            <Text style={styles.metricLabel}>Bills</Text>
-            <Text style={[styles.metricValue, { color: '#D97706' }]}>
-              {money(summary.billed)}
-            </Text>
-          </View>
-          <View style={styles.metricDivider} />
-          <View style={styles.metricItem}>
-            <Text style={styles.metricLabel}>Paid</Text>
-            <Text style={[styles.metricValue, { color: '#16A34A' }]}>
-              {money(summary.paid)}
-            </Text>
-          </View>
-          <View style={styles.metricDivider} />
-          <View style={styles.metricItem}>
-            <Text style={styles.metricLabel}>Commission</Text>
-            <Text
-              style={[
-                styles.metricValue,
-                {
-                  color:
-                    summary.netCommission > 0
-                      ? '#DC2626'
-                      : summary.netCommission < 0
-                        ? '#15803D'
-                        : '#475569',
-                },
-              ]}
-            >
-              {summary.netCommission === 0
-                ? '₹0'
-                : `${summary.netCommission > 0 ? '+' : '-'}${money(Math.abs(summary.netCommission))}`}
-            </Text>
-          </View>
-        </View>
-
-        {/* Ledger History */}
+        {/* Systematic Ledger History */}
         <View style={styles.ledgerCard}>
           <View style={styles.ledgerHeader}>
-            <Text style={styles.ledgerTitle}>Ledger Entries ({ledgerRows.length})</Text>
+            <Text style={styles.ledgerTitle}>Transactions ({filteredLedgerRows.length})</Text>
+            <View style={styles.filterPillsRow}>
+              {[
+                { key: 'ALL', label: 'All' },
+                { key: 'BILLS', label: 'Bills' },
+                { key: 'PAID', label: 'Paid' },
+                { key: 'COMM', label: 'Comm' },
+              ].map((f) => {
+                const active = ledgerFilter === f.key;
+                return (
+                  <Pressable
+                    key={f.key}
+                    onPress={() => setLedgerFilter(f.key as any)}
+                    style={[styles.filterPill, active && styles.filterPillActive]}
+                  >
+                    <Text style={[styles.filterPillText, active && styles.filterPillTextActive]}>
+                      {f.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
 
-          {ledgerRows.length === 0 ? (
+          {filteredLedgerRows.length === 0 ? (
             <View style={styles.emptyBox}>
-              <AppIcon name="receipt-outline" size={28} color="#94A3B8" />
+              <AppIcon name="receipt-outline" size={26} color="#94A3B8" />
               <Text style={styles.emptyTitle}>No transactions yet</Text>
               <Text style={styles.emptySub}>
                 Material bills, payments & commissions will show here
               </Text>
             </View>
           ) : (
-            ledgerRows.map((e, idx) => {
+            filteredLedgerRows.map((e, idx) => {
               const sId = e.site_id || e.siteId;
               const siteName = data.sites.find((s) => s.id === sId)?.name || 'Site';
               const isPayment = e.kind === 'SUPPLIER_PAYMENT';
@@ -385,28 +416,47 @@ export function SupplierDetailPage({
                     : '#0284C7'
                   : '#D97706';
               const badgeText = isPayment
-                ? `Paid (${e.mode || 'CASH'})`
+                ? `Paid · ${e.mode || 'CASH'}`
                 : isComm
                   ? commPay
-                    ? 'Commission (Pay +)'
-                    : 'Commission (Rec -)'
-                  : 'Material Bill (+)';
+                    ? 'Comm (Pay)'
+                    : 'Comm (Rec)'
+                  : 'Material Bill';
+              const badgeBg = isPayment ? '#DCFCE7' : isComm ? '#EFF6FF' : '#FEF3C7';
+              const badgeColor = isPayment ? '#15803D' : isComm ? '#1D4ED8' : '#B45309';
+              const isMaterialBill = !isPayment && !isComm;
+              const cleanRef = e.reference
+                ? String(e.reference).replace(/\[doc:[^\]]+\]/g, '').trim()
+                : '';
+              const rawYmd = String(e.date || '').slice(0, 10);
+              const [y, m, d] = rawYmd.split('-');
+              const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+              const fmtDate = y && m && d ? `${Number(d)} ${months[Number(m) - 1] || m} ${y}` : rawYmd;
+              const rowTitle = siteName;
 
               return (
                 <View
                   key={e.id}
                   style={[
                     styles.ledgerRow,
-                    idx < ledgerRows.length - 1 && styles.ledgerRowBorder,
+                    idx < filteredLedgerRows.length - 1 && styles.ledgerRowBorder,
                   ]}
                 >
-                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                     <Text style={styles.ledgerRowTitle} numberOfLines={1}>
-                      {extractPaymentNarration(e.description, badgeText)}
+                      {rowTitle}
                     </Text>
-                    <Text style={styles.ledgerRowSub} numberOfLines={1}>
-                      {String(e.date || '').slice(0, 10)} · {siteName} · {badgeText}
-                    </Text>
+                    <View style={styles.ledgerMetaRow}>
+                      <Text style={styles.ledgerRowSub}>{fmtDate}</Text>
+                      <View style={[styles.typeBadge, { backgroundColor: badgeBg }]}>
+                        <Text style={[styles.typeBadgeText, { color: badgeColor }]}>{badgeText}</Text>
+                      </View>
+                      {cleanRef ? (
+                        <View style={styles.refPill}>
+                          <Text style={styles.refPillText}>#{cleanRef}</Text>
+                        </View>
+                      ) : null}
+                    </View>
                   </View>
                   <Text style={[styles.ledgerRowAmt, { color: amtColor }]}>
                     {prefix}
@@ -443,208 +493,298 @@ export function SupplierDetailPage({
               </Pressable>
             </View>
 
-            {/* Site Picker Pills / Scroll */}
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Work Site *</Text>
-              {data.sites.length === 0 ? (
-                <Text style={styles.emptySub}>Create a site first</Text>
-              ) : (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                  <View style={{ flexDirection: 'row', gap: 6 }}>
-                    {data.sites.map((s) => {
-                      const active = s.id === siteId;
-                      return (
-                        <Pressable
-                          key={s.id}
-                          onPress={() => {
-                            setSiteId(s.id);
-                            if (actionModal === 'COMMISSION' && commType === 'PERCENT') {
-                              const cr = Number(s.contract_amount || 0) / 100;
-                              if (cr > 0) setCommBaseAmount(String(cr));
-                            }
-                          }}
-                          style={[styles.chipBtn, active && styles.chipBtnActive]}
-                        >
-                          <Text
-                            style={[styles.chipText, active && styles.chipTextActive]}
-                          >
-                            {s.name}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                </ScrollView>
-              )}
-            </View>
+            <ScrollView
+              style={{ maxHeight: 460 }}
+              contentContainerStyle={{ gap: 11 }}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              {actionModal === 'PAYMENT' ? (
+                <>
+                  {/* Row 1: Work Site + Date */}
+                  <View style={styles.twoColRow}>
+                    <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
+                      <Text style={styles.fieldLabel}>Work Site *</Text>
+                      <Pressable
+                        onPress={() => setOpenMenu((m) => (m === 'SITE' ? null : 'SITE'))}
+                        style={styles.inputBox}
+                      >
+                        <AppIcon name="business-outline" size={14} color="#2563EB" />
+                        <Text style={[styles.dateText, !selectedSite && { color: '#94A3B8' }]} numberOfLines={1}>
+                          {selectedSite?.name || 'Select site'}
+                        </Text>
+                        <AppIcon name={openMenu === 'SITE' ? 'chevron-up' : 'chevron-down'} size={13} color="#64748B" />
+                      </Pressable>
+                    </View>
 
-            {actionModal === 'PAYMENT' ? (
-              <>
-                <View style={styles.twoColRow}>
-                  <View style={{ flex: 1, gap: 5 }}>
-                    <Text style={styles.fieldLabel}>Amount (₹) *</Text>
-                    <View style={styles.inputBox}>
-                      <Text style={styles.prefix}>₹</Text>
-                      <TextInput
-                        value={amountInput}
-                        onChangeText={(v) => setAmountInput(sanitizeAmountInput(v))}
-                        placeholder="0"
-                        keyboardType="decimal-pad"
-                        style={styles.textInput}
-                      />
+                    <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
+                      <Text style={styles.fieldLabel}>Date *</Text>
+                      <Pressable
+                        onPress={() => {
+                          setOpenMenu(null);
+                          setIsCalendarOpen(true);
+                        }}
+                        style={styles.inputBox}
+                      >
+                        <AppIcon name="calendar-outline" size={14} color="#2563EB" />
+                        <Text style={styles.dateText} numberOfLines={1}>{date}</Text>
+                      </Pressable>
                     </View>
                   </View>
-                  <View style={{ flex: 1, gap: 5 }}>
-                    <Text style={styles.fieldLabel}>Date *</Text>
-                    <Pressable
-                      onPress={() => setIsCalendarOpen(true)}
-                      style={styles.inputBox}
-                    >
-                      <Text style={styles.dateText}>{date}</Text>
-                      <AppIcon name="calendar-outline" size={16} color="#2563EB" />
-                    </Pressable>
-                  </View>
-                </View>
 
-                <View style={styles.fieldGroup}>
-                  <Text style={styles.fieldLabel}>Payment Mode</Text>
-                  <View style={{ flexDirection: 'row', gap: 6 }}>
-                    {PAY_MODES.map((m) => {
-                      const active = mode === m;
-                      return (
-                        <Pressable
-                          key={m}
-                          onPress={() => setMode(m)}
-                          style={[
-                            styles.chipBtn,
-                            { flex: 1, alignItems: 'center' },
-                            active && styles.chipBtnActive,
-                          ]}
-                        >
-                          <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                            {m}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                </View>
-              </>
-            ) : (
-              <>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <Pressable
-                    onPress={() => setCommType('PERCENT')}
-                    style={[
-                      styles.chipBtn,
-                      { flex: 1, alignItems: 'center' },
-                      commType === 'PERCENT' && styles.chipBtnActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.chipText,
-                        commType === 'PERCENT' && styles.chipTextActive,
-                      ]}
-                    >
-                      % Percentage
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => setCommType('FIXED')}
-                    style={[
-                      styles.chipBtn,
-                      { flex: 1, alignItems: 'center' },
-                      commType === 'FIXED' && styles.chipBtnActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.chipText,
-                        commType === 'FIXED' && styles.chipTextActive,
-                      ]}
-                    >
-                      ₹ Fixed Rupees
-                    </Text>
-                  </Pressable>
-                </View>
+                  {openMenu === 'SITE' ? (
+                    <View style={styles.inlineDropdownBox}>
+                      <ScrollView style={{ maxHeight: 150 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+                        {data.sites.length === 0 ? (
+                          <Text style={[styles.emptySub, { padding: 10 }]}>Create a site first</Text>
+                        ) : (
+                          data.sites.map((s) => {
+                            const active = s.id === siteId;
+                            return (
+                              <Pressable
+                                key={s.id}
+                                onPress={() => {
+                                  setSiteId(s.id);
+                                  setOpenMenu(null);
+                                }}
+                                style={[styles.inlineDropdownItem, active && styles.inlineDropdownItemActive]}
+                              >
+                                <Text style={[styles.inlineDropdownText, active && styles.inlineDropdownTextActive]} numberOfLines={1}>
+                                  {s.name}
+                                </Text>
+                                {active ? <AppIcon name="checkmark" size={15} color="#1D4ED8" /> : null}
+                              </Pressable>
+                            );
+                          })
+                        )}
+                      </ScrollView>
+                    </View>
+                  ) : null}
 
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <Pressable
-                    onPress={() => setCommDirection('PAY')}
-                    style={[
-                      styles.chipBtn,
-                      { flex: 1, alignItems: 'center' },
-                      commDirection === 'PAY' && styles.chipPayActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.chipText,
-                        commDirection === 'PAY' && { color: '#DC2626', fontWeight: '700' },
-                      ]}
-                    >
-                      Pay to Vendor (+)
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => setCommDirection('RECEIVE')}
-                    style={[
-                      styles.chipBtn,
-                      { flex: 1, alignItems: 'center' },
-                      commDirection === 'RECEIVE' && styles.chipRecActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.chipText,
-                        commDirection === 'RECEIVE' && {
-                          color: '#15803D',
-                          fontWeight: '700',
-                        },
-                      ]}
-                    >
-                      Receive from Vendor (-)
-                    </Text>
-                  </Pressable>
-                </View>
-
-                {commType === 'PERCENT' ? (
+                  {/* Row 2: Amount + Payment Mode */}
                   <View style={styles.twoColRow}>
-                    <View style={{ flex: 1, gap: 5 }}>
-                      <Text style={styles.fieldLabel}>Base Amount (₹) *</Text>
+                    <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
+                      <Text style={styles.fieldLabel}>Amount (₹) *</Text>
                       <View style={styles.inputBox}>
                         <Text style={styles.prefix}>₹</Text>
                         <TextInput
-                          value={commBaseAmount}
-                          onChangeText={(v) => setCommBaseAmount(sanitizeAmountInput(v))}
-                          placeholder={
-                            selectedSite?.contract_amount
-                              ? String(Number(selectedSite.contract_amount) / 100)
-                              : '100000'
-                          }
+                          value={amountInput}
+                          onChangeText={(v) => setAmountInput(sanitizeAmountInput(v))}
+                          placeholder="0"
                           keyboardType="decimal-pad"
                           style={styles.textInput}
                         />
                       </View>
                     </View>
-                    <View style={{ flex: 0.7, gap: 5 }}>
-                      <Text style={styles.fieldLabel}>Rate (%) *</Text>
-                      <View style={styles.inputBox}>
-                        <Text style={styles.prefix}>%</Text>
-                        <TextInput
-                          value={commRateInput}
-                          onChangeText={(v) => setCommRateInput(sanitizeAmountInput(v))}
-                          placeholder="2"
-                          keyboardType="decimal-pad"
-                          style={styles.textInput}
-                        />
-                      </View>
+
+                    <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
+                      <Text style={styles.fieldLabel}>Payment Mode *</Text>
+                      <Pressable
+                        onPress={() => setOpenMenu((m) => (m === 'MODE' ? null : 'MODE'))}
+                        style={styles.inputBox}
+                      >
+                        <AppIcon name="wallet-outline" size={14} color="#16A34A" />
+                        <Text style={styles.dateText} numberOfLines={1}>{mode}</Text>
+                        <AppIcon name={openMenu === 'MODE' ? 'chevron-up' : 'chevron-down'} size={13} color="#64748B" />
+                      </Pressable>
                     </View>
                   </View>
-                ) : (
+
+                  {openMenu === 'MODE' ? (
+                    <View style={styles.inlineDropdownBox}>
+                      {PAY_MODES.map((m) => {
+                        const active = mode === m;
+                        return (
+                          <Pressable
+                            key={m}
+                            onPress={() => {
+                              setMode(m);
+                              setOpenMenu(null);
+                            }}
+                            style={[styles.inlineDropdownItem, active && styles.inlineDropdownItemActive]}
+                          >
+                            <Text style={[styles.inlineDropdownText, active && styles.inlineDropdownTextActive]}>
+                              {m}
+                            </Text>
+                            {active ? <AppIcon name="checkmark" size={15} color="#1D4ED8" /> : null}
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  {/* Row 1: Work Site Dropdown + Date */}
                   <View style={styles.twoColRow}>
-                    <View style={{ flex: 1, gap: 5 }}>
+                    <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
+                      <Text style={styles.fieldLabel}>Work Site *</Text>
+                      <Pressable
+                        onPress={() => setOpenMenu((m) => (m === 'SITE' ? null : 'SITE'))}
+                        style={styles.inputBox}
+                      >
+                        <AppIcon name="business-outline" size={14} color="#2563EB" />
+                        <Text style={[styles.dateText, !selectedSite && { color: '#94A3B8' }]} numberOfLines={1}>
+                          {selectedSite?.name || 'Select site'}
+                        </Text>
+                        <AppIcon name={openMenu === 'SITE' ? 'chevron-up' : 'chevron-down'} size={13} color="#64748B" />
+                      </Pressable>
+                    </View>
+
+                    <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
+                      <Text style={styles.fieldLabel}>Date *</Text>
+                      <Pressable
+                        onPress={() => {
+                          setOpenMenu(null);
+                          setIsCalendarOpen(true);
+                        }}
+                        style={styles.inputBox}
+                      >
+                        <AppIcon name="calendar-outline" size={14} color="#2563EB" />
+                        <Text style={styles.dateText} numberOfLines={1}>{date}</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+
+                  {openMenu === 'SITE' ? (
+                    <View style={styles.inlineDropdownBox}>
+                      <ScrollView style={{ maxHeight: 150 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+                        {data.sites.length === 0 ? (
+                          <Text style={[styles.emptySub, { padding: 10 }]}>Create a site first</Text>
+                        ) : (
+                          data.sites.map((s) => {
+                            const active = s.id === siteId;
+                            return (
+                              <Pressable
+                                key={s.id}
+                                onPress={() => {
+                                  setSiteId(s.id);
+                                  const cr = Number(s.contract_amount || 0) / 100;
+                                  setCommBaseAmount(cr > 0 ? String(cr) : '');
+                                  setOpenMenu(null);
+                                }}
+                                style={[styles.inlineDropdownItem, active && styles.inlineDropdownItemActive]}
+                              >
+                                <Text style={[styles.inlineDropdownText, active && styles.inlineDropdownTextActive]} numberOfLines={1}>
+                                  {s.name}
+                                </Text>
+                                {active ? <AppIcon name="checkmark" size={15} color="#1D4ED8" /> : null}
+                              </Pressable>
+                            );
+                          })
+                        )}
+                      </ScrollView>
+                    </View>
+                  ) : null}
+
+                  {/* Row 2: Commission Type Segmented Control */}
+                  <View style={styles.fieldGroup}>
+                    <Text style={styles.fieldLabel}>Commission Type</Text>
+                    <View style={styles.segmentedBar}>
+                      <Pressable
+                        onPress={() => setCommType('PERCENT')}
+                        style={[styles.segmentedBtn, commType === 'PERCENT' && styles.segmentedBtnActive]}
+                      >
+                        <Text style={[styles.segmentedText, commType === 'PERCENT' && styles.segmentedTextActive]}>
+                          % Percentage
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => setCommType('FIXED')}
+                        style={[styles.segmentedBtn, commType === 'FIXED' && styles.segmentedBtnActive]}
+                      >
+                        <Text style={[styles.segmentedText, commType === 'FIXED' && styles.segmentedTextActive]}>
+                          ₹ Fixed Amount
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+
+                  {/* Row 3: Direction Cards */}
+                  <View style={styles.fieldGroup}>
+                    <Text style={styles.fieldLabel}>Direction</Text>
+                    <View style={styles.twoColRow}>
+                      <Pressable
+                        onPress={() => setCommDirection('PAY')}
+                        style={[
+                          styles.dirCardBtn,
+                          commDirection === 'PAY' && styles.chipPayActive,
+                        ]}
+                      >
+                        <AppIcon
+                          name="arrow-up-circle"
+                          size={15}
+                          color={commDirection === 'PAY' ? '#DC2626' : '#94A3B8'}
+                        />
+                        <Text
+                          style={[
+                            styles.chipText,
+                            commDirection === 'PAY' && { color: '#DC2626', fontWeight: '700' },
+                          ]}
+                        >
+                          Pay
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => setCommDirection('RECEIVE')}
+                        style={[
+                          styles.dirCardBtn,
+                          commDirection === 'RECEIVE' && styles.chipRecActive,
+                        ]}
+                      >
+                        <AppIcon
+                          name="arrow-down-circle"
+                          size={15}
+                          color={commDirection === 'RECEIVE' ? '#15803D' : '#94A3B8'}
+                        />
+                        <Text
+                          style={[
+                            styles.chipText,
+                            commDirection === 'RECEIVE' && { color: '#15803D', fontWeight: '700' },
+                          ]}
+                        >
+                          Receive
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+
+                  {/* Row 4: Amount / Rate Inputs */}
+                  {commType === 'PERCENT' ? (
+                    <View style={styles.twoColRow}>
+                      <View style={{ flex: 1.2, minWidth: 0, gap: 5 }}>
+                        <Text style={styles.fieldLabel}>Base Amount (₹) *</Text>
+                        <View style={styles.inputBox}>
+                          <Text style={styles.prefix}>₹</Text>
+                          <TextInput
+                            value={commBaseAmount}
+                            onChangeText={(v) => setCommBaseAmount(sanitizeAmountInput(v))}
+                            placeholder={
+                              selectedSite?.contract_amount
+                                ? String(Number(selectedSite.contract_amount) / 100)
+                                : '100000'
+                            }
+                            keyboardType="decimal-pad"
+                            style={styles.textInput}
+                          />
+                        </View>
+                      </View>
+                      <View style={{ flex: 0.8, minWidth: 0, gap: 5 }}>
+                        <Text style={styles.fieldLabel}>Rate (%) *</Text>
+                        <View style={styles.inputBox}>
+                          <Text style={styles.prefix}>%</Text>
+                          <TextInput
+                            value={commRateInput}
+                            onChangeText={(v) => setCommRateInput(sanitizeAmountInput(v))}
+                            placeholder="2"
+                            keyboardType="decimal-pad"
+                            style={styles.textInput}
+                          />
+                        </View>
+                      </View>
+                    </View>
+                  ) : (
+                    <View style={styles.fieldGroup}>
                       <Text style={styles.fieldLabel}>Commission Amount (₹) *</Text>
                       <View style={styles.inputBox}>
                         <Text style={styles.prefix}>₹</Text>
@@ -657,41 +797,37 @@ export function SupplierDetailPage({
                         />
                       </View>
                     </View>
-                    <View style={{ flex: 1, gap: 5 }}>
-                      <Text style={styles.fieldLabel}>Date</Text>
-                      <Pressable
-                        onPress={() => setIsCalendarOpen(true)}
-                        style={styles.inputBox}
+                  )}
+
+                  {computedCommissionRupees > 0 ? (
+                    <View style={styles.commPreviewPill}>
+                      <Text style={styles.commPreviewLabel}>Total Commission</Text>
+                      <Text
+                        style={[
+                          styles.commPreviewText,
+                          { color: commDirection === 'PAY' ? '#DC2626' : '#15803D' },
+                        ]}
                       >
-                        <Text style={styles.dateText}>{date}</Text>
-                      </Pressable>
+                        ₹{computedCommissionRupees.toLocaleString('en-IN')}
+                      </Text>
                     </View>
-                  </View>
-                )}
+                  ) : null}
+                </>
+              )}
 
-                {computedCommissionRupees > 0 ? (
-                  <View style={styles.commPreviewPill}>
-                    <Text style={styles.commPreviewText}>
-                      Calculated Commission: ₹{computedCommissionRupees.toLocaleString('en-IN')} (
-                      {commDirection === 'PAY' ? 'Payable +' : 'Receivable -'})
-                    </Text>
-                  </View>
-                ) : null}
-              </>
-            )}
-
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Remarks (Optional)</Text>
-              <View style={styles.inputBox}>
-                <TextInput
-                  value={notes}
-                  onChangeText={setNotes}
-                  placeholder="Add note..."
-                  placeholderTextColor="#94A3B8"
-                  style={styles.textInput}
-                />
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Remarks (Optional)</Text>
+                <View style={styles.inputBox}>
+                  <TextInput
+                    value={notes}
+                    onChangeText={setNotes}
+                    placeholder="Add note..."
+                    placeholderTextColor="#94A3B8"
+                    style={styles.textInput}
+                  />
+                </View>
               </View>
-            </View>
+            </ScrollView>
 
             <View style={styles.modalActions}>
               <Pressable
@@ -744,41 +880,49 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   headerEditBtn: {
-    flexDirection: 'row',
+    width: 20,
+    height: 20,
     alignItems: 'center',
-    gap: 4,
+    justifyContent: 'center',
     backgroundColor: '#EFF6FF',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
+    borderRadius: 6,
     borderWidth: 1,
     borderColor: '#BFDBFE',
   },
-  headerEditText: { fontSize: 12, fontWeight: '700', color: '#2563EB' },
 
   heroCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    padding: 14,
-    gap: 12,
+    padding: 12,
+    gap: 10,
   },
-  heroTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  heroTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   avatarBox: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
+    width: 40,
+    height: 40,
+    borderRadius: 11,
     backgroundColor: '#EEF2FF',
     borderWidth: 1,
     borderColor: '#C7D2FE',
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
-  avatarText: { fontSize: 17, fontWeight: '800', color: '#3730A3' },
-  heroName: { fontSize: 17, fontWeight: '800', color: '#0F172A' },
-  heroShop: { fontSize: 12.5, color: '#64748B', fontWeight: '500', marginTop: 1 },
-  heroBadgesRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
+  avatarText: { fontSize: 14, fontWeight: '800', color: '#3730A3' },
+  heroName: { fontSize: 15.5, fontWeight: '800', color: '#0F172A' },
+  heroShop: { fontSize: 12, color: '#64748B', fontWeight: '500', marginTop: 1 },
+  heroBalanceRight: { alignItems: 'flex-end', gap: 3, flexShrink: 0 },
+  balanceAmount: { fontSize: 16, fontWeight: '900' },
+  balanceTag: {
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  balanceTagText: { fontSize: 10, fontWeight: '700' },
+  heroBadgesRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   catBadge: {
     backgroundColor: '#EFF6FF',
     borderColor: '#DBEAFE',
@@ -787,7 +931,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 2,
   },
-  catBadgeText: { fontSize: 11, fontWeight: '700', color: '#1D4ED8' },
+  catBadgeText: { fontSize: 10.5, fontWeight: '700', color: '#1D4ED8' },
   commBadge: {
     backgroundColor: '#FEF3C7',
     borderColor: '#FDE68A',
@@ -796,7 +940,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 2,
   },
-  commBadgeText: { fontSize: 11, fontWeight: '700', color: '#B45309' },
+  commBadgeText: { fontSize: 10.5, fontWeight: '700', color: '#B45309' },
   phoneBadge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -808,76 +952,132 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 2,
   },
-  phoneBadgeText: { fontSize: 11, fontWeight: '700', color: '#15803D' },
-
-  balanceStrip: {
+  phoneBadgeText: { fontSize: 10.5, fontWeight: '700', color: '#15803D' },
+  openingBadge: {
+    backgroundColor: '#F8FAFC',
+    borderColor: '#E2E8F0',
     borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
   },
-  balanceLabel: { fontSize: 11, fontWeight: '700', color: '#64748B' },
-  balanceAmount: { fontSize: 19, fontWeight: '900', marginTop: 2 },
-  openingNote: { fontSize: 11.5, fontWeight: '600', color: '#64748B' },
+  openingNote: { fontSize: 10.5, fontWeight: '600', color: '#64748B' },
 
-  quickActionRow: { flexDirection: 'row', gap: 10 },
+  metricsGrid: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  metricsGridNarrow: {
+    flexWrap: 'wrap',
+  },
+  metricCardBox: {
+    flex: 1,
+    minWidth: 0,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+    gap: 2,
+  },
+  metricCardBoxNarrow: {
+    flexBasis: '47%',
+    flexGrow: 1,
+  },
+  metricLabel: { fontSize: 10.5, fontWeight: '700', color: '#64748B' },
+  metricValue: { fontSize: 13.5, fontWeight: '800' },
+
+  quickActionRow: { flexDirection: 'row', gap: 8 },
   payActionBtn: {
     flex: 1,
-    height: 42,
-    borderRadius: 10,
+    height: 38,
+    borderRadius: 9,
     backgroundColor: '#2563EB',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 5,
     ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
   },
-  payActionText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
+  payActionText: { fontSize: 12.5, fontWeight: '700', color: '#FFFFFF' },
   commActionBtn: {
     flex: 1,
-    height: 42,
-    borderRadius: 10,
+    height: 38,
+    borderRadius: 9,
     backgroundColor: '#EFF6FF',
     borderWidth: 1,
     borderColor: '#BFDBFE',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 5,
     ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
   },
-  commActionText: { fontSize: 13, fontWeight: '700', color: '#1D4ED8' },
-
-  metricsCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    paddingVertical: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  metricItem: { flex: 1, alignItems: 'center', gap: 3 },
-  metricLabel: { fontSize: 11, fontWeight: '700', color: '#64748B' },
-  metricValue: { fontSize: 14.5, fontWeight: '800' },
-  metricDivider: { width: 1, height: 26, backgroundColor: '#E2E8F0' },
+  commActionText: { fontSize: 12.5, fontWeight: '700', color: '#1D4ED8' },
 
   ledgerCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: '#E2E8F0',
     overflow: 'hidden',
   },
   ledgerHeader: {
-    paddingHorizontal: 14,
-    paddingVertical: 11,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  filterPillsRow: { flexDirection: 'row', gap: 5 },
+  filterPill: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
+  },
+  filterPillActive: { backgroundColor: '#2563EB', borderColor: '#2563EB' },
+  filterPillText: { fontSize: 11, fontWeight: '600', color: '#64748B' },
+  filterPillTextActive: { color: '#FFFFFF', fontWeight: '700' },
+  ledgerMetaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
+  typeBadge: { paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 5 },
+  typeBadgeText: { fontSize: 10, fontWeight: '700' },
+  refPill: {
+    backgroundColor: '#F1F5F9',
+    borderRadius: 5,
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+  },
+  refPillText: { fontSize: 10, fontWeight: '600', color: '#475569' },
+  inlineDropdownBox: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  inlineDropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
     borderBottomWidth: 1,
     borderBottomColor: '#F1F5F9',
   },
+  inlineDropdownItemActive: { backgroundColor: '#EFF6FF' },
+  inlineDropdownText: { fontSize: 13, fontWeight: '600', color: '#0F172A', flex: 1 },
+  inlineDropdownTextActive: { color: '#1D4ED8', fontWeight: '700' },
   ledgerTitle: { fontSize: 14, fontWeight: '800', color: '#0F172A' },
   ledgerRow: {
     flexDirection: 'row',
@@ -900,13 +1100,14 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(15, 23, 42, 0.45)',
     justifyContent: 'center',
-    padding: 16,
+    paddingHorizontal: 10,
+    paddingVertical: 16,
   },
   modalCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
-    padding: 16,
-    gap: 12,
+    padding: 14,
+    gap: 11,
     maxWidth: 460,
     width: '100%',
     alignSelf: 'center',
@@ -917,23 +1118,24 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   modalTitle: { fontSize: 16, fontWeight: '800', color: '#0F172A' },
-  fieldGroup: { gap: 6 },
+  fieldGroup: { gap: 5 },
   fieldLabel: { fontSize: 12, fontWeight: '700', color: '#334155' },
-  twoColRow: { flexDirection: 'row', gap: 10 },
+  twoColRow: { flexDirection: 'row', gap: 8 },
   inputBox: {
-    height: 42,
+    height: 40,
     backgroundColor: '#F8FAFC',
     borderWidth: 1.5,
     borderColor: '#CBD5E1',
     borderRadius: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
-    gap: 6,
+    paddingHorizontal: 8,
+    gap: 5,
   },
   prefix: { fontSize: 14, fontWeight: '800', color: '#2563EB' },
   textInput: {
     flex: 1,
+    minWidth: 0,
     height: 38,
     fontSize: 14,
     fontWeight: '600',
@@ -941,7 +1143,39 @@ const styles = StyleSheet.create({
     padding: 0,
     ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : {}),
   },
-  dateText: { flex: 1, fontSize: 13.5, fontWeight: '600', color: '#0F172A' },
+  dateText: { flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: '600', color: '#0F172A' },
+  floatingOverlayBackdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(15, 23, 42, 0.35)',
+    justifyContent: 'center',
+    padding: 20,
+    zIndex: 50,
+  },
+  floatingOverlayCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    maxWidth: 380,
+    width: '100%',
+    alignSelf: 'center',
+    overflow: 'hidden',
+  },
+  floatingOverlayHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    backgroundColor: '#F8FAFC',
+  },
+  floatingOverlayTitle: { fontSize: 13.5, fontWeight: '800', color: '#0F172A' },
   chipBtn: {
     paddingHorizontal: 10,
     paddingVertical: 7,
@@ -956,14 +1190,55 @@ const styles = StyleSheet.create({
   chipRecActive: { backgroundColor: '#F0FDF4', borderColor: '#86EFAC' },
   chipText: { fontSize: 12, fontWeight: '600', color: '#475569' },
   chipTextActive: { color: '#1D4ED8', fontWeight: '700' },
-  commPreviewPill: {
-    backgroundColor: '#FFFBEB',
-    borderColor: '#FDE68A',
-    borderWidth: 1,
-    borderRadius: 8,
-    padding: 9,
+  segmentedBar: {
+    flexDirection: 'row',
+    backgroundColor: '#F1F5F9',
+    borderRadius: 10,
+    padding: 3,
+    gap: 4,
   },
-  commPreviewText: { fontSize: 12.5, fontWeight: '700', color: '#B45309', textAlign: 'center' },
+  segmentedBtn: {
+    flex: 1,
+    paddingVertical: 7,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentedBtnActive: {
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.06,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  segmentedText: { fontSize: 12, fontWeight: '600', color: '#64748B' },
+  segmentedTextActive: { color: '#1D4ED8', fontWeight: '700' },
+  dirCardBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 38,
+    borderRadius: 9,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  commPreviewPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#F8FAFC',
+    borderColor: '#E2E8F0',
+    borderWidth: 1,
+    borderRadius: 9,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+  commPreviewLabel: { fontSize: 12, fontWeight: '700', color: '#475569' },
+  commPreviewText: { fontSize: 14, fontWeight: '800' },
   modalActions: { flexDirection: 'row', gap: 10, marginTop: 4 },
   cancelBtn: {
     flex: 1,
