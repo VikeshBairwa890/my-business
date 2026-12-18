@@ -190,7 +190,7 @@ export function PaymentsPage({
     {
       id: 'wage',
       title: 'Labour Wage',
-      subtitle: 'Pay worker wages or kiraya / expense',
+      subtitle: 'Pay worker wages or expenses',
       icon: 'cash-outline',
       iconColor: '#047857',
       iconBg: '#D1FAE5',

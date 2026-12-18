@@ -63,24 +63,13 @@ export function BillImageViewerModal({
           {/* Header Bar */}
           <View style={styles.header}>
             <View style={styles.headerLeft}>
-              <View style={[styles.iconCircle, isPdf && { backgroundColor: '#DC2626' }]}>
-                <AppIcon name={isPdf ? 'document-text' : 'receipt'} size={14} color="#FFFFFF" />
+              <View style={[styles.iconCircle, isPdf && { backgroundColor: '#FEF2F2' }]}>
+                <AppIcon name={isPdf ? 'document-text' : 'image'} size={14} color={isPdf ? '#DC2626' : '#334155'} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.headerTitle} numberOfLines={1}>
-                  {title}
+                  {isPdf ? 'Attached Document' : 'Bill Photo'}
                 </Text>
-                {(date || party || amount) ? (
-                  <Text style={styles.headerSubtitle} numberOfLines={1}>
-                    {[
-                      date ? `📅 ${date}` : null,
-                      party ? `👤 ${party}` : null,
-                      amount ? `💰 ₹${Number(amount).toLocaleString('en-IN')}` : null,
-                    ]
-                      .filter(Boolean)
-                      .join('  •  ')}
-                  </Text>
-                ) : null}
               </View>
             </View>
 
@@ -95,7 +84,7 @@ export function BillImageViewerModal({
                   accessibilityLabel={isPdf ? 'Download PDF' : 'Download Photo'}
                   hitSlop={6}
                 >
-                  <AppIcon name="download-outline" size={15} color="#FFFFFF" />
+                  <AppIcon name="download-outline" size={15} color="#334155" />
                 </Pressable>
               ) : null}
 
@@ -108,7 +97,7 @@ export function BillImageViewerModal({
                 accessibilityLabel="Close viewer"
                 hitSlop={6}
               >
-                <AppIcon name="close" size={15} color="#FFFFFF" />
+                <AppIcon name="close" size={15} color="#DC2626" />
               </Pressable>
             </View>
           </View>
@@ -166,7 +155,7 @@ export function BillImageViewerModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.92)',
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -176,6 +165,7 @@ const styles = StyleSheet.create({
     height: '100%',
     display: 'flex',
     flexDirection: 'column',
+    backgroundColor: '#FFFFFF',
   },
   containerDesktop: {
     width: '92%',
@@ -184,12 +174,14 @@ const styles = StyleSheet.create({
     maxHeight: '90%',
     borderRadius: 16,
     overflow: 'hidden',
-    backgroundColor: '#0F172A',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     elevation: 8,
-    shadowColor: '#000000',
+    shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.5,
-    shadowRadius: 20,
+    shadowOpacity: 0.18,
+    shadowRadius: 24,
   },
   header: {
     flexDirection: 'row',
@@ -197,9 +189,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 14,
     paddingVertical: 10,
-    backgroundColor: '#0F172A',
+    backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.08)',
+    borderBottomColor: '#E2E8F0',
   },
   headerLeft: {
     flexDirection: 'row',
@@ -211,18 +203,18 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: '#2563EB',
+    backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
   },
   headerTitle: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: '#0F172A',
   },
   headerSubtitle: {
     fontSize: 11,
-    color: '#94A3B8',
+    color: '#64748B',
     marginTop: 1,
   },
   headerActions: {
@@ -234,17 +226,23 @@ const styles = StyleSheet.create({
     width: 30,
     height: 30,
     borderRadius: 15,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     alignItems: 'center',
     justifyContent: 'center',
+    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none', cursor: 'pointer' } as any) : {}),
   },
   closeBtn: {
     width: 30,
     height: 30,
     borderRadius: 15,
-    backgroundColor: 'rgba(239, 68, 68, 0.8)',
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
     alignItems: 'center',
     justifyContent: 'center',
+    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none', cursor: 'pointer' } as any) : {}),
   },
   imageWrapper: {
     flex: 1,
@@ -254,7 +252,7 @@ const styles = StyleSheet.create({
     padding: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#020617',
+    backgroundColor: '#F8FAFC',
   },
   image: {
     width: '100%',
@@ -263,9 +261,9 @@ const styles = StyleSheet.create({
   footer: {
     paddingVertical: 7,
     alignItems: 'center',
-    backgroundColor: '#0F172A',
+    backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.06)',
+    borderTopColor: '#E2E8F0',
   },
   footerText: {
     fontSize: 10,

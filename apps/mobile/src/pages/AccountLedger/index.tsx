@@ -105,6 +105,8 @@ function CleanEntryList({
     return <EmptyState title={emptyTitle} description={emptyDesc} />;
   }
 
+  const hasAnyEditSlot = Boolean(onEditEntry || onLongPressMaterial);
+
   return (
     <View style={styles.listStack}>
       {rows.map((item) => {
@@ -153,6 +155,14 @@ function CleanEntryList({
                 >
                   <AppIcon name="pencil" size={11} color="#1D4ED8" />
                 </Pressable>
+              ) : hasAnyEditSlot ? (
+                <View
+                  pointerEvents="none"
+                  style={[
+                    styles.entryEditBtn,
+                    { marginLeft: 4, opacity: 0, borderWidth: 0, backgroundColor: 'transparent' },
+                  ]}
+                />
               ) : null}
             </View>
 
@@ -352,7 +362,7 @@ export function AccountLedgerPage({
         const siteName = siteMap.get(e.site_id) || 'Work Site';
         const narration = extractPaymentNarration(
           e.description,
-          isWorkerExp ? 'Worker Expense / Kiraya' : isIn ? 'Payment Received' : 'Wage Paid'
+          isWorkerExp ? 'Worker Expense' : isIn ? 'Payment Received' : 'Wage Paid'
         );
         const cleanRef = e.reference ? String(e.reference).replace(/\[doc:[^\]]+\]/g, '').trim() : '';
 
@@ -360,7 +370,7 @@ export function AccountLedgerPage({
           id: e.id,
           rawEntry: e,
           date: formatDateLabel(e.date),
-          badgeText: isWorkerExp ? 'Kiraya / Exp' : isIn ? 'Received' : 'Paid',
+          badgeText: isWorkerExp ? 'Expense' : isIn ? 'Received' : 'Paid',
           badgeBg: isWorkerExp ? '#FEF3C7' : isIn ? '#DCFCE7' : '#FEE2E2',
           badgeColor: isWorkerExp ? '#B45309' : isIn ? '#15803D' : '#DC2626',
           mode: e.mode || 'CASH',
@@ -644,7 +654,7 @@ export function AccountLedgerPage({
       {
         key: 'EXPENSE',
         title: 'Expenses',
-        subtitle: 'Other site expenses (chai, fuel, rent)',
+        subtitle: 'Other site expenses (tea, fuel, rent)',
         icon: 'receipt-outline',
         iconBg: '#FEE2E2',
         iconColor: '#DC2626',

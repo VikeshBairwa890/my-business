@@ -230,9 +230,6 @@ export function WorkerDetailPage({
                     <Text style={styles.phoneChipText}>{worker.phone}</Text>
                   </Pressable>
                 ) : null}
-                {worker.overtime_rate ? (
-                  <Text style={styles.otChip}>OT: {money(worker.overtime_rate)}/hr</Text>
-                ) : null}
               </View>
             </View>
           </View>
@@ -276,7 +273,7 @@ export function WorkerDetailPage({
                 {[
                   { label: 'Attendance', value: `${totalUnits} Days`, color: '#2563EB', bg: '#EFF6FF', border: '#DBEAFE' },
                   { label: 'Overtime', value: `${totalOtHours || '0'} Hrs OT`, color: '#D97706', bg: '#FFFBEB', border: '#FDE68A' },
-                  { label: 'Expense / Kiraya', value: money(summary.expenses || 0), color: '#B45309', bg: '#FEF3C7', border: '#FDE68A' },
+                  { label: 'Worker Expense', value: money(summary.expenses || 0), color: '#B45309', bg: '#FEF3C7', border: '#FDE68A' },
                   { label: 'Total Earned', value: money(summary.earned), color: '#1D4ED8', bg: '#F8FAFC', border: '#E2E8F0' },
                   { label: 'Total Paid', value: money(summary.paid), color: '#16A34A', bg: '#F0FDF4', border: '#BBF7D0' },
                   {
@@ -399,7 +396,7 @@ export function WorkerDetailPage({
                 const modeVisual = getPaymentModeVisual(p.mode);
                 const narration = extractPaymentNarration(
                   p.description,
-                  isExp ? 'Worker Expense / Kiraya' : t('labourWage', 'Wage Payment')
+                  isExp ? 'Worker Expense' : t('labourWage', 'Wage Payment')
                 );
                 const narrationWithRef = p.reference
                   ? `${narration} • ${t('ref', 'Ref')}: ${p.reference}`

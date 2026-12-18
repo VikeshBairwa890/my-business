@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -9,6 +9,8 @@ import {
   TextInput,
   ActivityIndicator,
   Platform,
+  Modal,
+  useWindowDimensions,
 } from 'react-native';
 import { Picker } from '@react-native-picker/picker';
 import { Colors } from '../../theme/colors';
@@ -16,6 +18,7 @@ import { AppIcon } from '../../components/icons/AppIcon';
 import { Card } from '../../components/common/Card';
 import { TopNavBar } from '../../components/common/TopNavBar';
 import { CalendarPickerModal } from '../../components/common/CalendarPickerModal';
+import { DropdownSearchInput } from '../../components/common/DropdownSearchInput';
 import { Snapshot } from '../../types';
 import { money, sanitizeAmountInput } from '../../finance';
 import { today } from '../../forms';
@@ -73,6 +76,93 @@ export function PaymentOutPage({
   const [formMode, setFormMode] = useState('UPI');
   const [formRef, setFormRef] = useState('');
   const [formNotes, setFormNotes] = useState('');
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const [workerMenuOpen, setWorkerMenuOpen] = useState(false);
+  const [workerSearch, setWorkerSearch] = useState('');
+  const [workerMenuAnchor, setWorkerMenuAnchor] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const workerTriggerRef = useRef<View | null>(null);
+
+  useEffect(() => {
+    if (!workerMenuOpen) {
+      setWorkerSearch('');
+    }
+  }, [workerMenuOpen]);
+
+  const filteredWorkers = useMemo(() => {
+    const q = workerSearch.trim().toLowerCase();
+    if (!q) return data.workers;
+    return data.workers.filter(
+      (w) =>
+        (w.name || '').toLowerCase().includes(q) ||
+        (w.skill || '').toLowerCase().includes(q)
+    );
+  }, [data.workers, workerSearch]);
+
+  const openWorkerMenu = () => {
+    if (workerMenuOpen) {
+      setWorkerMenuOpen(false);
+      return;
+    }
+    const node = workerTriggerRef.current;
+    if (node && typeof node.measureInWindow === 'function') {
+      node.measureInWindow((x, y, width, height) => {
+        if (width > 0) {
+          setWorkerMenuAnchor({ x, y, width, height });
+        } else {
+          setWorkerMenuAnchor({
+            x: 16,
+            y: 160,
+            width: Math.min(windowWidth - 32, 320),
+            height: 42,
+          });
+        }
+        setWorkerMenuOpen(true);
+      });
+    } else {
+      setWorkerMenuAnchor({
+        x: 16,
+        y: 160,
+        width: Math.min(windowWidth - 32, 320),
+        height: 42,
+      });
+      setWorkerMenuOpen(true);
+    }
+  };
+
+  const workerMenuPositionStyle = useMemo(() => {
+    if (!workerMenuAnchor) return {};
+    const maxMenuH = 280;
+    const menuWidth = Math.min(windowWidth - 16, Math.max(workerMenuAnchor.width, 220));
+    const spaceBelow = windowHeight - (workerMenuAnchor.y + workerMenuAnchor.height);
+    const openUpward = spaceBelow < maxMenuH + 16 && workerMenuAnchor.y > spaceBelow;
+    const preferredLeft =
+      workerMenuAnchor.x + menuWidth <= windowWidth - 8
+        ? workerMenuAnchor.x
+        : workerMenuAnchor.x + workerMenuAnchor.width - menuWidth;
+    const left = Math.max(8, Math.min(preferredLeft, windowWidth - menuWidth - 8));
+    if (openUpward) {
+      return {
+        position: 'absolute' as const,
+        bottom: Math.max(12, windowHeight - workerMenuAnchor.y + 4),
+        left,
+        width: menuWidth,
+        maxHeight: Math.min(maxMenuH, Math.max(120, workerMenuAnchor.y - 16)),
+      };
+    }
+    return {
+      position: 'absolute' as const,
+      top: workerMenuAnchor.y + workerMenuAnchor.height + 4,
+      left,
+      width: menuWidth,
+      maxHeight: Math.min(maxMenuH, Math.max(120, spaceBelow - 16)),
+    };
+  }, [workerMenuAnchor, windowWidth, windowHeight]);
+
   const [isFormCalendarOpen, setIsFormCalendarOpen] = useState(false);
   const [localError, setLocalError] = useState('');
 
@@ -303,30 +393,27 @@ export function PaymentOutPage({
                     <Text style={styles.inputLabel}>
                       {lang === 'hi' ? 'मजदूर (Worker) *' : 'Worker / Labour *'}
                     </Text>
-                    <View style={styles.siteBoxContainer}>
+                    <Pressable
+                      ref={workerTriggerRef}
+                      onPress={openWorkerMenu}
+                      style={[
+                        styles.siteBoxContainer,
+                        workerMenuOpen && { borderColor: '#2563EB', backgroundColor: '#FFFFFF' },
+                        Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null,
+                      ]}
+                    >
                       <AppIcon name="person" size={15} color="#16A34A" />
                       <Text style={styles.siteBoxText} numberOfLines={1}>
                         {selectedWorker
                           ? selectedWorker.name
                           : (lang === 'hi' ? 'मजदूर चुनें' : 'Select Worker')}
                       </Text>
-                      <AppIcon name="chevron-down" size={13} color="#64748B" />
-                      <Picker
-                        mode="dropdown"
-                        selectedValue={formWorkerId}
-                        onValueChange={(val) => setFormWorkerId(String(val))}
-                        style={styles.pickerOverlay}
-                        dropdownIconColor="transparent"
-                      >
-                        {data.workers.map((w) => (
-                          <Picker.Item
-                            key={w.id}
-                            label={w.name}
-                            value={w.id}
-                          />
-                        ))}
-                      </Picker>
-                    </View>
+                      <AppIcon
+                        name={workerMenuOpen ? 'chevron-up' : 'chevron-down'}
+                        size={13}
+                        color="#64748B"
+                      />
+                    </Pressable>
                   </View>
                 ) : (
                   <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
@@ -503,6 +590,89 @@ export function PaymentOutPage({
           onClose={() => setIsFormCalendarOpen(false)}
         />
       )}
+
+      {/* Anchored Searchable Worker Dropdown Modal */}
+      <Modal
+        transparent
+        visible={workerMenuOpen}
+        animationType="none"
+        onRequestClose={() => setWorkerMenuOpen(false)}
+      >
+        <View style={styles.workerModalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setWorkerMenuOpen(false)}
+          />
+          <View style={[styles.workerDropdownCard, workerMenuPositionStyle]}>
+            {data.workers.length === 0 ? (
+              <Text style={styles.workerDropdownEmptyText}>
+                {lang === 'hi' ? 'कोई मजदूर उपलब्ध नहीं है।' : 'No workers available.'}
+              </Text>
+            ) : (
+              <>
+                <DropdownSearchInput
+                  value={workerSearch}
+                  onChangeText={setWorkerSearch}
+                  placeholder={lang === 'hi' ? 'मजदूर खोजें...' : 'Search worker...'}
+                />
+                {filteredWorkers.length === 0 ? (
+                  <Text style={styles.workerDropdownEmptyText}>
+                    {lang === 'hi' ? 'कोई मजदूर नहीं मिला।' : 'No matching worker found.'}
+                  </Text>
+                ) : (
+                  <ScrollView
+                    style={styles.workerDropdownScroll}
+                    nestedScrollEnabled
+                    keyboardShouldPersistTaps="handled"
+                  >
+                    {filteredWorkers.map((w) => {
+                      const selected = w.id === formWorkerId;
+                      return (
+                        <Pressable
+                          key={w.id}
+                          onPress={() => {
+                            setFormWorkerId(String(w.id));
+                            setWorkerMenuOpen(false);
+                          }}
+                          style={[
+                            styles.workerDropdownItem,
+                            selected && styles.workerDropdownItemSelected,
+                          ]}
+                        >
+                          <View style={styles.workerDropdownItemLeft}>
+                            <AppIcon
+                              name="person-outline"
+                              size={15}
+                              color={selected ? '#15803D' : '#64748B'}
+                            />
+                            <View style={{ flex: 1 }}>
+                              <Text
+                                style={[
+                                  styles.workerDropdownItemText,
+                                  selected && styles.workerDropdownItemTextSelected,
+                                ]}
+                                numberOfLines={1}
+                              >
+                                {w.name}
+                              </Text>
+                              {w.skill ? (
+                                <Text style={styles.workerDropdownItemSub} numberOfLines={1}>
+                                  {w.skill}
+                                </Text>
+                              ) : null}
+                            </View>
+                          </View>
+                          {selected && <AppIcon name="checkmark" size={16} color="#15803D" />}
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                )}
+              </>
+            )}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -693,5 +863,65 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  workerModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.14)',
+  },
+  workerDropdownCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    overflow: 'hidden',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.16,
+    shadowRadius: 16,
+    elevation: 10,
+  },
+  workerDropdownScroll: {
+    maxHeight: 224,
+  },
+  workerDropdownEmptyText: {
+    padding: 14,
+    fontSize: 13,
+    color: '#64748B',
+    textAlign: 'center',
+  },
+  workerDropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    gap: 8,
+    ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
+  },
+  workerDropdownItemSelected: {
+    backgroundColor: '#F0FDF4',
+  },
+  workerDropdownItemLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    minWidth: 0,
+  },
+  workerDropdownItemText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#0F172A',
+  },
+  workerDropdownItemTextSelected: {
+    color: '#15803D',
+    fontWeight: '700',
+  },
+  workerDropdownItemSub: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 1,
   },
 });

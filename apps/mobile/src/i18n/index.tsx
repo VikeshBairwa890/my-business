@@ -241,7 +241,7 @@ const translations: Record<Language, Record<string, string>> = {
     labourPaid: 'Labour Paid',
     wagesAndAdvance: 'Wages & Advance',
     otherExpenses: 'Other Expenses',
-    chaiRentFuel: 'Chai, Rent, Fuel',
+    chaiRentFuel: 'Tea, Rent, Fuel',
     receivePaymentSub: 'Client Payment',
     cementPaintSand: 'Cement, Paint, Sand',
     labourPay: 'Labour Pay',

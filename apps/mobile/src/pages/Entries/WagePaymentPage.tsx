@@ -19,6 +19,7 @@ import { AppIcon } from '../../components/icons/AppIcon';
 import { Card } from '../../components/common/Card';
 import { TopNavBar } from '../../components/common/TopNavBar';
 import { CalendarPickerModal } from '../../components/common/CalendarPickerModal';
+import { DropdownSearchInput } from '../../components/common/DropdownSearchInput';
 import { Snapshot } from '../../types';
 import {
   money,
@@ -79,8 +80,8 @@ const ENTRY_TYPES: Array<{
   },
   {
     key: 'EXPENSE',
-    label: 'Expense / Kiraya (+)',
-    shortLabel: 'Kiraya / Expense (+)',
+    label: 'Worker Expense (+)',
+    shortLabel: 'Expense (+)',
     subtitle: 'Worker spent on site (adds to due)',
     icon: 'receipt-outline',
     color: '#D97706',
@@ -127,8 +128,25 @@ export function WagePaymentPage({
 
   // Floating Dropdown & Calendar State
   const [openDropdown, setOpenDropdown] = useState<DropdownKind | null>(null);
+  const [workerSearch, setWorkerSearch] = useState('');
   const [dropdownAnchor, setDropdownAnchor] = useState<AnchorRect | null>(null);
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
+
+  useEffect(() => {
+    if (openDropdown !== 'WORKER') {
+      setWorkerSearch('');
+    }
+  }, [openDropdown]);
+
+  const filteredWorkers = useMemo(() => {
+    const q = workerSearch.trim().toLowerCase();
+    if (!q) return sortedWorkers;
+    return sortedWorkers.filter(
+      (w) =>
+        (w.name || '').toLowerCase().includes(q) ||
+        (w.skill || '').toLowerCase().includes(q)
+    );
+  }, [sortedWorkers, workerSearch]);
 
   const siteTriggerRef = useRef<View>(null);
   const workerTriggerRef = useRef<View>(null);
@@ -278,7 +296,7 @@ export function WagePaymentPage({
 
   const menuPositionStyle = useMemo(() => {
     if (!dropdownAnchor) return {};
-    const maxMenuH = 220;
+    const maxMenuH = openDropdown === 'WORKER' ? 280 : 220;
     const menuWidth = Math.min(windowWidth - 16, Math.max(dropdownAnchor.width, 235));
     const spaceBelow = windowHeight - (dropdownAnchor.y + dropdownAnchor.height);
     const openUpward = spaceBelow < maxMenuH + 16 && dropdownAnchor.y > spaceBelow;
@@ -303,7 +321,7 @@ export function WagePaymentPage({
       width: menuWidth,
       maxHeight: Math.min(maxMenuH, Math.max(120, spaceBelow - 16)),
     };
-  }, [dropdownAnchor, windowHeight, windowWidth]);
+  }, [dropdownAnchor, openDropdown, windowHeight, windowWidth]);
 
   return (
     <KeyboardAvoidingView
@@ -519,7 +537,7 @@ export function WagePaymentPage({
                     onFocus={() => scrollInputIntoView(300)}
                     placeholder={
                       formEntryType === 'EXPENSE'
-                        ? 'e.g. Auto kiraya, tea, hardware'
+                        ? 'e.g. Auto fare, tea, hardware'
                         : 'e.g. Weekly settlement or advance'
                     }
                     placeholderTextColor="#94A3B8"
@@ -641,7 +659,7 @@ export function WagePaymentPage({
                                 { color: isExp ? '#B45309' : modeVisual.color },
                               ]}
                             >
-                              {isExp ? 'Kiraya / Exp' : modeVisual.label}
+                              {isExp ? 'Expense' : modeVisual.label}
                             </Text>
                           </View>
                         </View>
@@ -736,72 +754,83 @@ export function WagePaymentPage({
                   No workers available. Add a worker first.
                 </Text>
               ) : (
-                <ScrollView
-                  style={styles.dropdownScroll}
-                  nestedScrollEnabled
-                  keyboardShouldPersistTaps="handled"
-                >
-                  {sortedWorkers.map((w) => {
-                    const selected = w.id === formWorkerId;
-                    const wf = workerSummary(w, data.attendance, data.entries);
-                    const wBal = Number(wf.balance || 0);
-                    return (
-                      <Pressable
-                        key={w.id}
-                        onPress={() => {
-                          setFormWorkerId(String(w.id));
-                          setOpenDropdown(null);
-                        }}
-                        style={[
-                          styles.dropdownItem,
-                          selected && styles.dropdownItemSelected,
-                        ]}
-                      >
-                        <View style={styles.dropdownItemLeft}>
-                          <AppIcon
-                            name="person-outline"
-                            size={15}
-                            color={selected ? '#15803D' : '#64748B'}
-                          />
-                          <View style={{ flex: 1 }}>
-                            <Text
-                              style={[
-                                styles.dropdownItemText,
-                                selected && styles.dropdownItemTextSelected,
-                              ]}
-                              numberOfLines={1}
-                            >
-                              {w.name}
-                            </Text>
-                            <Text style={styles.dropdownItemSub} numberOfLines={1}>
-                              {w.skill || 'Labour'}
-                              {w.active === false ? ' · Inactive' : ''}
-                            </Text>
-                          </View>
-                        </View>
-                        <View style={styles.dropdownItemRight}>
-                          <Text
+                <>
+                  <DropdownSearchInput
+                    value={workerSearch}
+                    onChangeText={setWorkerSearch}
+                    placeholder="Search worker..."
+                  />
+                  {filteredWorkers.length === 0 ? (
+                    <Text style={styles.dropdownEmptyText}>No matching worker found.</Text>
+                  ) : (
+                    <ScrollView
+                      style={styles.dropdownScroll}
+                      nestedScrollEnabled
+                      keyboardShouldPersistTaps="handled"
+                    >
+                      {filteredWorkers.map((w) => {
+                        const selected = w.id === formWorkerId;
+                        const wf = workerSummary(w, data.attendance, data.entries);
+                        const wBal = Number(wf.balance || 0);
+                        return (
+                          <Pressable
+                            key={w.id}
+                            onPress={() => {
+                              setFormWorkerId(String(w.id));
+                              setOpenDropdown(null);
+                            }}
                             style={[
-                              styles.workerBalanceMini,
-                              wBal > 0
-                                ? styles.balanceDue
-                                : wBal < 0
-                                  ? styles.balanceAdv
-                                  : styles.balanceSettled,
+                              styles.dropdownItem,
+                              selected && styles.dropdownItemSelected,
                             ]}
                           >
-                            {wBal > 0
-                              ? `Due ${money(wBal)}`
-                              : wBal < 0
-                                ? `Adv ${money(Math.abs(wBal))}`
-                                : 'Settled'}
-                          </Text>
-                          {selected && <AppIcon name="checkmark" size={16} color="#15803D" />}
-                        </View>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
+                            <View style={styles.dropdownItemLeft}>
+                              <AppIcon
+                                name="person-outline"
+                                size={15}
+                                color={selected ? '#15803D' : '#64748B'}
+                              />
+                              <View style={{ flex: 1 }}>
+                                <Text
+                                  style={[
+                                    styles.dropdownItemText,
+                                    selected && styles.dropdownItemTextSelected,
+                                  ]}
+                                  numberOfLines={1}
+                                >
+                                  {w.name}
+                                </Text>
+                                <Text style={styles.dropdownItemSub} numberOfLines={1}>
+                                  {w.skill || 'Labour'}
+                                  {w.active === false ? ' · Inactive' : ''}
+                                </Text>
+                              </View>
+                            </View>
+                            <View style={styles.dropdownItemRight}>
+                              <Text
+                                style={[
+                                  styles.workerBalanceMini,
+                                  wBal > 0
+                                    ? styles.balanceDue
+                                    : wBal < 0
+                                      ? styles.balanceAdv
+                                      : styles.balanceSettled,
+                                ]}
+                              >
+                                {wBal > 0
+                                  ? `Due ${money(wBal)}`
+                                  : wBal < 0
+                                    ? `Adv ${money(Math.abs(wBal))}`
+                                    : 'Settled'}
+                              </Text>
+                              {selected && <AppIcon name="checkmark" size={16} color="#15803D" />}
+                            </View>
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
+                  )}
+                </>
               )
             )}
 

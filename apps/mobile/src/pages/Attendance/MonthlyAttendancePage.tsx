@@ -10,6 +10,7 @@ import {
   Share,
   Modal,
   useWindowDimensions,
+  TextInput,
 } from 'react-native';
 import { Colors } from '../../theme/colors';
 import { AppIcon } from '../../components/icons/AppIcon';
@@ -53,6 +54,7 @@ export function MonthlyAttendancePage({
 
   // Anchored worker dropdown state
   const [workerMenuOpen, setWorkerMenuOpen] = useState(false);
+  const [workerSearch, setWorkerSearch] = useState('');
   const [workerMenuAnchor, setWorkerMenuAnchor] = useState<{
     x: number;
     y: number;
@@ -60,6 +62,22 @@ export function MonthlyAttendancePage({
     height: number;
   } | null>(null);
   const workerTriggerRef = useRef<View | null>(null);
+
+  useEffect(() => {
+    if (!workerMenuOpen) {
+      setWorkerSearch('');
+    }
+  }, [workerMenuOpen]);
+
+  const filteredWorkers = useMemo(() => {
+    const q = workerSearch.trim().toLowerCase();
+    if (!q) return data.workers;
+    return data.workers.filter(
+      (w) =>
+        (w.name || '').toLowerCase().includes(q) ||
+        (w.skill || '').toLowerCase().includes(q)
+    );
+  }, [data.workers, workerSearch]);
 
   const openWorkerMenu = () => {
     if (workerMenuOpen) {
@@ -94,7 +112,7 @@ export function MonthlyAttendancePage({
 
   const workerMenuPositionStyle = useMemo(() => {
     if (!workerMenuAnchor) return {};
-    const maxMenuH = 260;
+    const maxMenuH = 300;
     const menuWidth = Math.min(windowWidth - 16, Math.max(workerMenuAnchor.width, 220));
     const spaceBelow = windowHeight - (workerMenuAnchor.y + workerMenuAnchor.height);
     const left = Math.max(8, Math.min(workerMenuAnchor.x, windowWidth - menuWidth - 8));
@@ -621,54 +639,79 @@ export function MonthlyAttendancePage({
             {data.workers.length === 0 ? (
               <Text style={styles.workerDropdownEmptyText}>No workers available.</Text>
             ) : (
-              <ScrollView
-                style={styles.workerDropdownScroll}
-                nestedScrollEnabled
-                keyboardShouldPersistTaps="handled"
-              >
-                {data.workers.map((w, idx) => {
-                  const selected = w.id === (selectedWorkerId || currentMonthlyWorker?.id);
-                  return (
-                    <Pressable
-                      key={w.id}
-                      onPress={() => {
-                        setSelectedWorkerId(String(w.id));
-                        setWorkerMenuOpen(false);
-                      }}
-                      style={[
-                        styles.workerDropdownItem,
-                        idx < data.workers.length - 1 && styles.workerDropdownItemBorder,
-                        selected && styles.workerDropdownItemSelected,
-                      ]}
-                    >
-                      <View style={styles.workerDropdownItemLeft}>
-                        <AppIcon
-                          name="person-outline"
-                          size={17}
-                          color={selected ? '#1D4ED8' : '#64748B'}
-                        />
-                        <View style={{ flex: 1 }}>
-                          <Text
-                            style={[
-                              styles.workerDropdownItemText,
-                              selected && styles.workerDropdownItemTextSelected,
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {w.name}
-                          </Text>
-                          {w.skill ? (
-                            <Text style={styles.workerDropdownItemSub} numberOfLines={1}>
-                              {w.skill}
-                            </Text>
-                          ) : null}
-                        </View>
-                      </View>
-                      {selected && <AppIcon name="checkmark" size={17} color="#1D4ED8" />}
+              <>
+                <View style={styles.workerSearchWrap}>
+                  <AppIcon name="search" size={15} color="#64748B" />
+                  <TextInput
+                    style={styles.workerSearchInput}
+                    value={workerSearch}
+                    onChangeText={setWorkerSearch}
+                    placeholder={lang === 'hi' ? 'मजदूर खोजें...' : 'Search worker...'}
+                    placeholderTextColor="#94A3B8"
+                    autoCorrect={false}
+                    autoCapitalize="none"
+                  />
+                  {workerSearch.length > 0 && (
+                    <Pressable onPress={() => setWorkerSearch('')} hitSlop={8}>
+                      <AppIcon name="close-circle" size={16} color="#94A3B8" />
                     </Pressable>
-                  );
-                })}
-              </ScrollView>
+                  )}
+                </View>
+                {filteredWorkers.length === 0 ? (
+                  <Text style={styles.workerDropdownEmptyText}>
+                    {lang === 'hi' ? 'कोई मजदूर नहीं मिला।' : 'No matching worker found.'}
+                  </Text>
+                ) : (
+                  <ScrollView
+                    style={styles.workerDropdownScroll}
+                    nestedScrollEnabled
+                    keyboardShouldPersistTaps="handled"
+                  >
+                    {filteredWorkers.map((w, idx) => {
+                      const selected = w.id === (selectedWorkerId || currentMonthlyWorker?.id);
+                      return (
+                        <Pressable
+                          key={w.id}
+                          onPress={() => {
+                            setSelectedWorkerId(String(w.id));
+                            setWorkerMenuOpen(false);
+                          }}
+                          style={[
+                            styles.workerDropdownItem,
+                            idx < filteredWorkers.length - 1 && styles.workerDropdownItemBorder,
+                            selected && styles.workerDropdownItemSelected,
+                          ]}
+                        >
+                          <View style={styles.workerDropdownItemLeft}>
+                            <AppIcon
+                              name="person-outline"
+                              size={17}
+                              color={selected ? '#1D4ED8' : '#64748B'}
+                            />
+                            <View style={{ flex: 1 }}>
+                              <Text
+                                style={[
+                                  styles.workerDropdownItemText,
+                                  selected && styles.workerDropdownItemTextSelected,
+                                ]}
+                                numberOfLines={1}
+                              >
+                                {w.name}
+                              </Text>
+                              {w.skill ? (
+                                <Text style={styles.workerDropdownItemSub} numberOfLines={1}>
+                                  {w.skill}
+                                </Text>
+                              ) : null}
+                            </View>
+                          </View>
+                          {selected && <AppIcon name="checkmark" size={17} color="#1D4ED8" />}
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                )}
+              </>
             )}
           </View>
         </View>
@@ -846,8 +889,26 @@ const styles = StyleSheet.create({
     shadowRadius: 18,
     elevation: 10,
   },
+  workerSearchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
+  },
+  workerSearchInput: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '500',
+    color: '#0F172A',
+    paddingVertical: 2,
+    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : {}),
+  },
   workerDropdownScroll: {
-    maxHeight: 256,
+    maxHeight: 248,
   },
   workerDropdownEmptyText: {
     padding: 14,

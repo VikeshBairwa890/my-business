@@ -215,7 +215,6 @@ export function WorkerDetailModal({
                   ) : null}
                   <Text style={styles.rateBadgeText}>
                     {money(worker.daily_rate)}/day
-                    {worker.overtime_rate ? ` • OT ${money(worker.overtime_rate)}/hr` : ''}
                   </Text>
                 </View>
 
@@ -543,7 +542,7 @@ export function WorkerDetailModal({
                       const modeVisual = getPaymentModeVisual(p.mode);
                       const narration = extractPaymentNarration(
                         p.description,
-                        isExp ? 'Worker Expense / Kiraya' : 'Labour Wage Payment'
+                        isExp ? 'Worker Expense' : 'Labour Wage Payment'
                       );
                       return (
                         <View key={p.id} style={styles.logCard}>
@@ -566,7 +565,7 @@ export function WorkerDetailModal({
                             <View style={styles.logMetaCol}>
                               <Text style={styles.logSiteTitle}>
                                 {String(p.date || '').slice(0, 10)} •{' '}
-                                {isExp ? `Kiraya / Exp (${modeVisual.label})` : modeVisual.label}
+                                {isExp ? `Expense (${modeVisual.label})` : modeVisual.label}
                               </Text>
                               <Text style={styles.paymentMetaDate} numberOfLines={2}>
                                 {narration}{p.reference ? ` • Ref: ${p.reference}` : ''}

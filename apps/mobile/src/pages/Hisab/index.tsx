@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -19,18 +19,18 @@ import { Snapshot, Row } from '../../types';
 import { money, sortEntriesNewestFirst, extractPaymentNarration } from '../../finance';
 import { entryLabels } from '../../forms';
 import { useLanguage } from '../../i18n';
-import { BillImageViewerModal } from '../../components/bills/BillImageViewerModal';
-import { getDocFromIndexedDB, fetchDocFromServer } from '../../storage/docStorage';
 
 interface HisabPageProps {
   data: Snapshot;
-  onOpenEntry: (kind: string, siteId?: string, workerId?: string, bill?: Row) => void;
-  onOpenVoidModal: (entry: Row) => void;
+  onOpenEntry?: (kind: string, siteId?: string, workerId?: string, bill?: Row) => void;
+  onOpenVoidModal?: (entry: Row) => void;
   onOpenProfile?: () => void;
   onBack?: () => void;
   refreshing: boolean;
   onRefresh: () => void;
 }
+
+const PAGE_SIZE = 10;
 
 export function HisabPage({
   data,
@@ -43,43 +43,8 @@ export function HisabPage({
 }: HisabPageProps) {
   const { t, lang } = useLanguage();
   const [search, setSearch] = useState('');
-
-  // Document photo viewer state
-  const [viewingDoc, setViewingDoc] = useState<{
-    url: string;
-    title: string;
-    date: string;
-    amount: number | string;
-    party: string;
-  } | null>(null);
-
-  const handleOpenDoc = async (docId: string, entry: Row) => {
-    try {
-      const local = await getDocFromIndexedDB(docId);
-      if (local && local.dataUrl) {
-        setViewingDoc({
-          url: local.dataUrl,
-          title: entry.description || 'Bill Photo',
-          date: String(entry.date).slice(0, 10),
-          amount: entry.amount,
-          party: entry.party || '',
-        });
-        return;
-      }
-      const remote = await fetchDocFromServer(docId);
-      if (remote && remote.blobUrl) {
-        setViewingDoc({
-          url: remote.blobUrl,
-          title: entry.description || 'Bill Photo',
-          date: String(entry.date).slice(0, 10),
-          amount: entry.amount,
-          party: entry.party || '',
-        });
-      }
-    } catch (err) {
-      console.warn('Could not open doc:', err);
-    }
-  };
+  const [currentPage, setCurrentPage] = useState(1);
+  const scrollRef = useRef<ScrollView>(null);
 
   const query = search.trim().toLowerCase();
 
@@ -137,6 +102,38 @@ export function HisabPage({
     });
   }, [data.entries, data.sites, data.workers, query]);
 
+  const totalPages = Math.max(1, Math.ceil(filteredEntries.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [query]);
+
+  const paginatedEntries = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredEntries.slice(start, start + PAGE_SIZE);
+  }, [filteredEntries, safePage]);
+
+  const pageItems = useMemo(() => {
+    if (totalPages <= 7) {
+      return Array.from({ length: totalPages }, (_, i) => i + 1);
+    }
+    const pages: Array<number | '...'> = [1];
+    const start = Math.max(2, safePage - 1);
+    const end = Math.min(totalPages - 1, safePage + 1);
+    if (start > 2) pages.push('...');
+    for (let p = start; p <= end; p++) pages.push(p);
+    if (end < totalPages - 1) pages.push('...');
+    pages.push(totalPages);
+    return pages;
+  }, [totalPages, safePage]);
+
+  const goToPage = (page: number) => {
+    const next = Math.max(1, Math.min(page, totalPages));
+    setCurrentPage(next);
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+  };
+
   return (
     <View style={styles.pageWrapper}>
       {/* Top Navigation Bar */}
@@ -152,6 +149,7 @@ export function HisabPage({
       />
 
       <ScrollView
+        ref={scrollRef}
         style={styles.root}
         contentContainerStyle={styles.scroll}
         refreshControl={
@@ -220,7 +218,7 @@ export function HisabPage({
               <Text style={[styles.statKpiValue, { color: '#B91C1C' }]}>
                 {money(stats.totalExpense)}
               </Text>
-              <Text style={styles.statKpiFoot}>{t('chaiRentFuel', 'Chai, Rent, Fuel')}</Text>
+              <Text style={styles.statKpiFoot}>{t('chaiRentFuel', 'Tea, Rent, Fuel')}</Text>
             </View>
           </View>
 
@@ -252,12 +250,14 @@ export function HisabPage({
               </Text>
               {filteredEntries.length > 0 ? (
                 <Text style={styles.listHeaderSub}>
-                  {t('sortedByDate', 'Sorted by date (latest first)')}
+                  {totalPages > 1
+                    ? `Page ${safePage} of ${totalPages}`
+                    : t('sortedByDate', 'Sorted by date (latest first)')}
                 </Text>
               ) : null}
             </View>
 
-            {filteredEntries.map((e) => {
+            {paginatedEntries.map((e) => {
               const isReceipt = e.kind === 'RECEIPT';
               const isMaterial = e.kind === 'MATERIAL';
               const isWage = e.kind === 'WAGE_PAYMENT';
@@ -333,10 +333,24 @@ export function HisabPage({
               const cleanRef = e.reference ? String(e.reference).replace(/\[doc:[^\]]+\]/g, '').trim() : '';
               const docId = docMatch ? docMatch[1] : null;
 
-              const baseNarration = extractPaymentNarration(e.description, entryLabels[e.kind] || 'Entry');
-              const narrationText = cleanRef
-                ? `${baseNarration} • ${t('ref', 'Ref')}: ${cleanRef}`
-                : baseNarration;
+              const rawBaseNarration = extractPaymentNarration(e.description, entryLabels[e.kind] || 'Entry');
+              let baseNarration = rawBaseNarration;
+              if (isMaterial) {
+                const segs = rawBaseNarration.split(/\s*•\s*/).filter(Boolean);
+                const remarkSegs = segs
+                  .slice(1)
+                  .map((s) => s.trim())
+                  .filter(
+                    (s) =>
+                      s.length > 0 &&
+                      !/^Qty:\s*/i.test(s) &&
+                      !/^@\s*₹/i.test(s) &&
+                      !/^Purchase from\s+/i.test(s)
+                  );
+                baseNarration = remarkSegs.join(' • ');
+              }
+              const refLabel = cleanRef ? `${t('ref', 'Ref')}: ${cleanRef}` : '';
+              const narrationText = [baseNarration, refLabel].filter(Boolean).join(' • ');
 
               return (
                 <Card
@@ -383,95 +397,106 @@ export function HisabPage({
                     </View>
                   </View>
 
-                  {/* Row 2: Full-width Clean Narration Box */}
-                  <View style={styles.narrationStrip}>
-                    <Text style={styles.entryTitle} numberOfLines={2} ellipsizeMode="tail">
-                      {narrationText}
-                    </Text>
-                  </View>
-
-                  {/* Row 3: Consistent Compact Footer Strip */}
-                  <View style={styles.entryCardFooter}>
-                    <View style={styles.footerLeftWrap}>
-                      {e.voided_at ? (
-                        <>
-                          <View style={styles.voidTag}>
-                            <Text style={styles.voidTagText}>{t('voided', 'VOIDED')}</Text>
-                          </View>
-                          {e.void_reason || e.voidReason ? (
-                            <Text style={styles.voidReasonText} numberOfLines={1} ellipsizeMode="tail">
-                              {e.void_reason || e.voidReason}
-                            </Text>
-                          ) : null}
-                        </>
-                      ) : isBill ? (
-                        <>
-                          {pendingAmount > 0 ? (
-                            <View style={styles.pendingTag}>
-                              <Text style={styles.pendingTagText} numberOfLines={1}>
-                                {t('pendingAmt', 'Pending: {amount}').replace('{amount}', money(pendingAmount))}
-                              </Text>
-                            </View>
-                          ) : (
-                            <View style={styles.paidTag}>
-                              <Text style={styles.paidTagText} numberOfLines={1}>{t('fullPaid', 'Full Paid')}</Text>
-                            </View>
-                          )}
-                          {paid > 0 && pendingAmount > 0 ? (
-                            <Text style={styles.paidSoFarText} numberOfLines={1}>
-                              {t('paidAmount', '(Paid {amount})').replace('{amount}', money(paid))}
-                            </Text>
-                          ) : null}
-                        </>
-                      ) : null}
-
-                      {docId ? (
-                        <Pressable
-                          onPress={() => handleOpenDoc(docId, e)}
-                          style={({ pressed }) => [
-                            styles.viewDocBadge,
-                            pressed && { opacity: 0.8, transform: [{ scale: 0.98 }] },
-                          ]}
-                        >
-                          <AppIcon name="image" size={12} color="#2563EB" />
-                          <Text style={styles.viewDocBadgeText} numberOfLines={1}>
-                            {lang === 'hi' ? 'फोटो देखें' : 'Bill Photo'}
-                          </Text>
-                        </Pressable>
-                      ) : null}
+                  {/* Row 2: Clean Full-Width Narration (only when present) */}
+                  {narrationText ? (
+                    <View style={styles.narrationStrip}>
+                      <Text style={styles.entryTitle} numberOfLines={1} ellipsizeMode="tail">
+                        {narrationText}
+                      </Text>
                     </View>
+                  ) : null}
 
-                    {!e.voided_at ? (
-                      <View style={styles.btnActionRow}>
-                        {isBill && pendingAmount > 0 ? (
-                          <Pressable
-                            onPress={() =>
-                              onOpenEntry('SUPPLIER_PAYMENT', e.site_id, undefined, e)
-                            }
-                            style={styles.payBillBtn}
-                          >
-                            <AppIcon name="cash" size={13} color="#2563EB" />
-                            <Text style={styles.payBillBtnText}>{t('payBill', 'Pay Bill')}</Text>
-                          </Pressable>
+                  {/* Row 3: Status Strip (only for Voided entries) */}
+                  {e.voided_at ? (
+                    <View style={styles.entryCardFooter}>
+                      <View style={styles.footerLeftWrap}>
+                        <View style={styles.voidTag}>
+                          <Text style={styles.voidTagText}>{t('voided', 'VOIDED')}</Text>
+                        </View>
+                        {e.void_reason || e.voidReason ? (
+                          <Text style={styles.voidReasonText} numberOfLines={1} ellipsizeMode="tail">
+                            {e.void_reason || e.voidReason}
+                          </Text>
                         ) : null}
-
-                        <Pressable
-                          onPress={() => onOpenVoidModal(e)}
-                          style={styles.voidBtn}
-                        >
-                          <AppIcon name="trash-outline" size={13} color="#DC2626" />
-                          <Text style={styles.voidBtnText}>{t('void', 'Void')}</Text>
-                        </Pressable>
                       </View>
-                    ) : (
                       <Text style={styles.voidedFootLabel}>
                         {t('cancelledLabel', 'Cancelled')}
                       </Text>
-                    )}
-                  </View>
+                    </View>
+                  ) : null}
                 </Card>
               );
             })}
+
+            {/* Numbered Pagination Bar */}
+            {totalPages > 1 ? (
+              <View style={styles.paginationCard}>
+                <Text style={styles.paginationInfoText}>
+                  Showing {(safePage - 1) * PAGE_SIZE + 1}–
+                  {Math.min(safePage * PAGE_SIZE, filteredEntries.length)} of{' '}
+                  {filteredEntries.length}
+                </Text>
+                <View style={styles.paginationControls}>
+                  <Pressable
+                    onPress={() => goToPage(safePage - 1)}
+                    disabled={safePage <= 1}
+                    style={[
+                      styles.pageNavBtn,
+                      safePage <= 1 && styles.pageNavBtnDisabled,
+                    ]}
+                    accessibilityLabel="Previous page"
+                  >
+                    <AppIcon
+                      name="chevron-back"
+                      size={15}
+                      color={safePage <= 1 ? '#CBD5E1' : '#334155'}
+                    />
+                  </Pressable>
+
+                  {pageItems.map((item, idx) =>
+                    item === '...' ? (
+                      <Text key={`ellipsis-${idx}`} style={styles.pageEllipsis}>
+                        ...
+                      </Text>
+                    ) : (
+                      <Pressable
+                        key={`page-${item}`}
+                        onPress={() => goToPage(item)}
+                        style={[
+                          styles.pageNumBtn,
+                          item === safePage && styles.pageNumBtnActive,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.pageNumText,
+                            item === safePage && styles.pageNumTextActive,
+                          ]}
+                        >
+                          {item}
+                        </Text>
+                      </Pressable>
+                    )
+                  )}
+
+                  <Pressable
+                    onPress={() => goToPage(safePage + 1)}
+                    disabled={safePage >= totalPages}
+                    style={[
+                      styles.pageNavBtn,
+                      safePage >= totalPages && styles.pageNavBtnDisabled,
+                    ]}
+                    accessibilityLabel="Next page"
+                  >
+                    <AppIcon
+                      name="chevron-forward"
+                      size={15}
+                      color={safePage >= totalPages ? '#CBD5E1' : '#334155'}
+                    />
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
 
             {/* Empty State */}
             {!filteredEntries.length ? (
@@ -487,19 +512,6 @@ export function HisabPage({
           </View>
         </View>
       </ScrollView>
-
-      {/* Bill & Parchi Full Image Viewer Modal */}
-      {viewingDoc && (
-        <BillImageViewerModal
-          visible={!!viewingDoc}
-          imageUrl={viewingDoc.url}
-          title={viewingDoc.title}
-          date={viewingDoc.date}
-          amount={viewingDoc.amount}
-          party={viewingDoc.party}
-          onClose={() => setViewingDoc(null)}
-        />
-      )}
     </View>
   );
 }
@@ -510,13 +522,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#F8FAFC',
   },
   viewDocBadge: {
-    flexDirection: 'row',
+    width: 26,
+    height: 26,
     alignItems: 'center',
-    gap: 4,
+    justifyContent: 'center',
     backgroundColor: '#EFF6FF',
-    paddingHorizontal: 6,
-    paddingVertical: 2.5,
-    borderRadius: 5,
+    borderRadius: 6,
     borderWidth: 1,
     borderColor: '#BFDBFE',
   },
@@ -712,21 +723,27 @@ const styles = StyleSheet.create({
     color: '#475569',
     fontWeight: '600',
   },
+  narrationActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   narrationStrip: {
+    flex: 1,
+    minWidth: 0,
     backgroundColor: '#F8FAFC',
     borderRadius: 6,
     paddingHorizontal: 8,
-    paddingVertical: 5,
+    paddingVertical: 4,
     borderWidth: 1,
     borderColor: '#F1F5F9',
-    minHeight: 26,
     justifyContent: 'center',
   },
   entryTitle: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '500',
     color: '#1E293B',
-    lineHeight: 16,
+    lineHeight: 15,
   },
   voidTag: {
     backgroundColor: '#FEF2F2',
@@ -847,20 +864,88 @@ const styles = StyleSheet.create({
     color: '#1D4ED8',
   },
   voidBtn: {
-    flexDirection: 'row',
+    width: 26,
+    height: 26,
     alignItems: 'center',
-    gap: 3,
+    justifyContent: 'center',
     backgroundColor: '#FEF2F2',
-    paddingHorizontal: 7,
-    paddingVertical: 3.5,
     borderRadius: 6,
     borderWidth: 1,
     borderColor: '#FECACA',
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : {}),
   },
   voidBtnText: {
     fontSize: 10.5,
     fontWeight: '700',
     color: '#DC2626',
+  },
+  paginationCard: {
+    marginTop: 6,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  paginationInfoText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  paginationControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  pageNavBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : {}),
+  },
+  pageNavBtnDisabled: {
+    opacity: 0.55,
+  },
+  pageNumBtn: {
+    minWidth: 30,
+    height: 30,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : {}),
+  },
+  pageNumBtnActive: {
+    backgroundColor: '#1E3A8A',
+    borderColor: '#1E3A8A',
+  },
+  pageNumText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  pageNumTextActive: {
+    color: '#FFFFFF',
+  },
+  pageEllipsis: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#94A3B8',
+    paddingHorizontal: 3,
   },
 });
 

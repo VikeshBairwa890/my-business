@@ -19,6 +19,7 @@ import { WorkerDefaultAvatar } from '../icons/WorkerDefaultAvatar';
 import { TopNavBar } from '../common/TopNavBar';
 import { FormSpec, Snapshot } from '../../types';
 import { CalendarPickerModal } from '../common/CalendarPickerModal';
+import { DropdownSearchInput } from '../common/DropdownSearchInput';
 import { today } from '../../forms';
 import { showToast } from '../../context/ToastContext';
 
@@ -110,8 +111,15 @@ export function AttendanceModal({
 
   // Dropdown & Calendar State
   const [openDropdown, setOpenDropdown] = useState<DropdownKind | null>(null);
+  const [workerSearch, setWorkerSearch] = useState('');
   const [dropdownAnchor, setDropdownAnchor] = useState<AnchorRect | null>(null);
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
+
+  useEffect(() => {
+    if (openDropdown !== 'WORKER') {
+      setWorkerSearch('');
+    }
+  }, [openDropdown]);
 
   const workerTriggerRef = useRef<View>(null);
   const siteTriggerRef = useRef<View>(null);
@@ -192,7 +200,7 @@ export function AttendanceModal({
 
   const menuPositionStyle = useMemo(() => {
     if (!dropdownAnchor) return {};
-    const maxMenuH = 220;
+    const maxMenuH = openDropdown === 'WORKER' ? 280 : 220;
     const minW = openDropdown === 'STATUS' ? 165 : openDropdown === 'WORKER' ? 220 : dropdownAnchor.width;
     const menuWidth = Math.min(windowWidth - 16, Math.max(dropdownAnchor.width, minW));
     const spaceBelow = windowHeight - (dropdownAnchor.y + dropdownAnchor.height);
@@ -678,55 +686,78 @@ export function AttendanceModal({
               )
             )}
 
-            {openDropdown === 'WORKER' && (
-              <ScrollView
-                style={styles.dropdownScroll}
-                nestedScrollEnabled
-                keyboardShouldPersistTaps="handled"
-              >
-                {activeWorkers.map((w) => {
-                  const selected = w.id === workerId;
-                  return (
-                    <Pressable
-                      key={w.id}
-                      onPress={() => {
-                        setWorkerId(String(w.id));
-                        setOpenDropdown(null);
-                      }}
-                      style={[
-                        styles.dropdownItem,
-                        selected && styles.dropdownItemSelected,
-                      ]}
+            {openDropdown === 'WORKER' && (() => {
+              const q = workerSearch.trim().toLowerCase();
+              const filtered = q
+                ? activeWorkers.filter(
+                    (w) =>
+                      (w.name || '').toLowerCase().includes(q) ||
+                      (w.skill || '').toLowerCase().includes(q)
+                  )
+                : activeWorkers;
+              return activeWorkers.length === 0 ? (
+                <Text style={styles.dropdownEmptyText}>No workers available.</Text>
+              ) : (
+                <>
+                  <DropdownSearchInput
+                    value={workerSearch}
+                    onChangeText={setWorkerSearch}
+                    placeholder="Search worker..."
+                  />
+                  {filtered.length === 0 ? (
+                    <Text style={styles.dropdownEmptyText}>No matching worker found.</Text>
+                  ) : (
+                    <ScrollView
+                      style={styles.dropdownScroll}
+                      nestedScrollEnabled
+                      keyboardShouldPersistTaps="handled"
                     >
-                      <View style={styles.dropdownItemLeft}>
-                        <AppIcon
-                          name="person-outline"
-                          size={15}
-                          color={selected ? '#1D4ED8' : '#64748B'}
-                        />
-                        <View style={{ flex: 1 }}>
-                          <Text
+                      {filtered.map((w) => {
+                        const selected = w.id === workerId;
+                        return (
+                          <Pressable
+                            key={w.id}
+                            onPress={() => {
+                              setWorkerId(String(w.id));
+                              setOpenDropdown(null);
+                            }}
                             style={[
-                              styles.dropdownItemText,
-                              selected && styles.dropdownItemTextSelected,
+                              styles.dropdownItem,
+                              selected && styles.dropdownItemSelected,
                             ]}
-                            numberOfLines={1}
                           >
-                            {w.name}
-                          </Text>
-                          {w.skill ? (
-                            <Text style={styles.dropdownItemSub} numberOfLines={1}>
-                              {w.skill}
-                            </Text>
-                          ) : null}
-                        </View>
-                      </View>
-                      {selected && <AppIcon name="checkmark" size={16} color="#1D4ED8" />}
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            )}
+                            <View style={styles.dropdownItemLeft}>
+                              <AppIcon
+                                name="person-outline"
+                                size={15}
+                                color={selected ? '#1D4ED8' : '#64748B'}
+                              />
+                              <View style={{ flex: 1 }}>
+                                <Text
+                                  style={[
+                                    styles.dropdownItemText,
+                                    selected && styles.dropdownItemTextSelected,
+                                  ]}
+                                  numberOfLines={1}
+                                >
+                                  {w.name}
+                                </Text>
+                                {w.skill ? (
+                                  <Text style={styles.dropdownItemSub} numberOfLines={1}>
+                                    {w.skill}
+                                  </Text>
+                                ) : null}
+                              </View>
+                            </View>
+                            {selected && <AppIcon name="checkmark" size={16} color="#1D4ED8" />}
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
+                  )}
+                </>
+              );
+            })()}
 
             {openDropdown === 'STATUS' && (
               <View>

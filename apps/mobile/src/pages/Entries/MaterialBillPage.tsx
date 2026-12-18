@@ -19,6 +19,7 @@ import { AppIcon } from '../../components/icons/AppIcon';
 import { Card } from '../../components/common/Card';
 import { TopNavBar } from '../../components/common/TopNavBar';
 import { CalendarPickerModal } from '../../components/common/CalendarPickerModal';
+import { DropdownSearchInput } from '../../components/common/DropdownSearchInput';
 import { BillImageViewerModal } from '../../components/bills/BillImageViewerModal';
 import { BillAttachmentPicker } from '../../components/bills/BillAttachmentPicker';
 import {
@@ -164,9 +165,36 @@ export function MaterialBillPage({
 
   // Dropdown & Modal State
   const [openDropdown, setOpenDropdown] = useState<DropdownKind | null>(null);
+  const [supplierSearch, setSupplierSearch] = useState('');
   const [dropdownAnchor, setDropdownAnchor] = useState<AnchorRect | null>(null);
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [showPhotoPicker, setShowPhotoPicker] = useState(false);
+
+  useEffect(() => {
+    if (openDropdown !== 'SUPPLIER') {
+      setSupplierSearch('');
+    }
+  }, [openDropdown]);
+
+  const filteredActiveSuppliers = useMemo(() => {
+    const q = supplierSearch.trim().toLowerCase();
+    if (!q) return activeSuppliers;
+    return activeSuppliers.filter(
+      (sup) =>
+        (sup.name || '').toLowerCase().includes(q) ||
+        String(sup.phone || '').toLowerCase().includes(q)
+    );
+  }, [activeSuppliers, supplierSearch]);
+
+  const filteredKhataSuppliers = useMemo(() => {
+    const q = supplierSearch.trim().toLowerCase();
+    if (!q) return khataSuppliers;
+    return khataSuppliers.filter(
+      (kp) =>
+        (kp.name || '').toLowerCase().includes(q) ||
+        String(kp.phone || '').toLowerCase().includes(q)
+    );
+  }, [khataSuppliers, supplierSearch]);
 
   const siteTriggerRef = useRef<View>(null);
   const supplierTriggerRef = useRef<View>(null);
@@ -265,7 +293,7 @@ export function MaterialBillPage({
 
   const menuPositionStyle = useMemo(() => {
     if (!dropdownAnchor) return {};
-    const maxMenuH = 220;
+    const maxMenuH = openDropdown === 'SUPPLIER' ? 280 : 220;
     const minW = openDropdown === 'UNIT' ? 140 : openDropdown === 'MODE' ? 190 : dropdownAnchor.width;
     const menuWidth = Math.min(windowWidth - 16, Math.max(dropdownAnchor.width, minW));
     const spaceBelow = windowHeight - (dropdownAnchor.y + dropdownAnchor.height);
@@ -1550,19 +1578,33 @@ export function MaterialBillPage({
             )}
 
             {openDropdown === 'SUPPLIER' && (
-              <ScrollView
-                style={styles.dropdownScroll}
-                nestedScrollEnabled
-                keyboardShouldPersistTaps="handled"
-              >
-                {activeSuppliers.length === 0 && khataSuppliers.length === 0 ? (
-                  <View style={styles.dropdownEmptyRow}>
-                    <Text style={styles.dropdownEmptyInlineText}>
-                      No saved suppliers yet. Add one or enter a custom name below.
-                    </Text>
-                  </View>
-                ) : null}
-                {activeSuppliers.map((sup) => {
+              <>
+                {(activeSuppliers.length > 0 || khataSuppliers.length > 0) && (
+                  <DropdownSearchInput
+                    value={supplierSearch}
+                    onChangeText={setSupplierSearch}
+                    placeholder="Search supplier..."
+                  />
+                )}
+                <ScrollView
+                  style={styles.dropdownScroll}
+                  nestedScrollEnabled
+                  keyboardShouldPersistTaps="handled"
+                >
+                  {activeSuppliers.length === 0 && khataSuppliers.length === 0 ? (
+                    <View style={styles.dropdownEmptyRow}>
+                      <Text style={styles.dropdownEmptyInlineText}>
+                        No saved suppliers yet. Add one or enter a custom name below.
+                      </Text>
+                    </View>
+                  ) : filteredActiveSuppliers.length === 0 && filteredKhataSuppliers.length === 0 ? (
+                    <View style={styles.dropdownEmptyRow}>
+                      <Text style={styles.dropdownEmptyInlineText}>
+                        No matching supplier found.
+                      </Text>
+                    </View>
+                  ) : null}
+                  {filteredActiveSuppliers.map((sup) => {
                   const selected = sup.id === formSupplierId;
                   const ct = String(sup.commission_type ?? sup.commissionType ?? 'NONE');
                   const cv = Number(sup.commission_value ?? sup.commissionValue ?? 0);
@@ -1611,7 +1653,7 @@ export function MaterialBillPage({
                     </Pressable>
                   );
                 })}
-                {khataSuppliers.map((kp) => {
+                  {filteredKhataSuppliers.map((kp) => {
                   const selected =
                     formSupplierId === 'CUSTOM' &&
                     formParty.trim().toLowerCase() === String(kp.name || '').trim().toLowerCase();
@@ -1689,7 +1731,8 @@ export function MaterialBillPage({
                     </View>
                   </Pressable>
                 ) : null}
-              </ScrollView>
+                </ScrollView>
+              </>
             )}
 
             {openDropdown === 'MODE' && (
