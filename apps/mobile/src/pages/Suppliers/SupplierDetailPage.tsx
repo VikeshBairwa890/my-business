@@ -110,15 +110,9 @@ export function SupplierDetailPage({
     const cDir = (supplier.commission_direction ?? supplier.commissionDirection) === 'RECEIVE' ? 'RECEIVE' : 'PAY';
     setCommType(cType === 'PERCENT' ? 'PERCENT' : 'FIXED');
     setCommDirection(cDir);
-    const rateStr =
-      cType === 'PERCENT' && cVal > 0
-        ? String(cVal)
-        : cType === 'FIXED' && cVal > 0
-          ? String(cVal / 100)
-          : '';
+    const rateStr = cType === 'PERCENT' && cVal > 0 ? String(cVal) : '';
     setCommRateInput(rateStr);
-    const contractRupees = Number(firstSite?.contract_amount || 0) / 100;
-    setCommBaseAmount(contractRupees > 0 ? String(contractRupees) : '');
+    setCommBaseAmount('');
     setNotes('');
     setOpenMenu(null);
     setActionModal('COMMISSION');
@@ -314,7 +308,13 @@ export function SupplierDetailPage({
               </Text>
             </View>
             <View style={[styles.metricCardBox, isNarrow && styles.metricCardBoxNarrow]}>
-              <Text style={styles.metricLabel} numberOfLines={1}>Commission</Text>
+              <Text style={styles.metricLabel} numberOfLines={1}>
+                {summary.netCommission > 0
+                  ? 'Comm (Pay)'
+                  : summary.netCommission < 0
+                    ? 'Comm (Rec)'
+                    : 'Commission'}
+              </Text>
               <Text
                 style={[
                   styles.metricValue,

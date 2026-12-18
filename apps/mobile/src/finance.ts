@@ -46,7 +46,7 @@ export function siteSummary(site: any, attendance: any[] = [], entries: any[] = 
     commissionReceive,
     ownerBalance: contract - received,
     labourBalance: labour + workerExpenses - wagesPaid,
-    supplierBalance: material + supplierExpenses - suppliersPaid + commissionPay - commissionReceive,
+    supplierBalance: material + supplierExpenses - suppliersPaid,
     cash: received - wagesPaid - suppliersPaid,
     profit: contract - (cost + commissionPay - commissionReceive) - remaining,
     remaining,
@@ -90,7 +90,8 @@ export function supplierSummary(supplier: any, entries: any[] = []) {
 
   const netCommission = commissionPay - commissionReceive;
   // Positive balance = Payable (To Pay to Supplier), Negative = Receivable (Advance / To Receive)
-  const balance = opening + billed - paid + netCommission;
+  // Commission is tracked separately in netCommission so bill balance stays pure.
+  const balance = opening + billed - paid;
 
   return {
     opening,

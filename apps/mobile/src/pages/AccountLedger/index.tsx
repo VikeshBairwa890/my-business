@@ -438,7 +438,7 @@ export function AccountLedgerPage({
 
     const arr = Array.from(groups.values()).map((g) => ({
       ...g,
-      pending: Math.max(0, g.billed - g.paid + g.commNet),
+      pending: Math.max(0, g.billed - g.paid),
     }));
     arr.sort((a, b) => b.pending - a.pending || b.billed - a.billed);
 

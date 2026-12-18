@@ -262,8 +262,12 @@ export function HisabPage({
               const isMaterial = e.kind === 'MATERIAL';
               const isWage = e.kind === 'WAGE_PAYMENT';
               const isExpense = e.kind === 'EXPENSE';
+              const isCommission = e.kind === 'COMMISSION';
               const isSupplierPay = e.kind === 'SUPPLIER_PAYMENT';
               const isBill = isMaterial || isExpense;
+              const commPay =
+                isCommission &&
+                String(e.commission_direction || e.commissionDirection || 'RECEIVE').toUpperCase() === 'PAY';
 
               const paid = activeEntries
                 .filter((p) => p.linked_entry_id === e.id)
@@ -312,7 +316,9 @@ export function HisabPage({
                     ? t('labour', 'Labour')
                     : isExpense
                       ? t('expense', 'Expense')
-                      : t('billPaid', 'Bill Paid');
+                      : isCommission
+                        ? (commPay ? 'Comm (Pay)' : 'Comm (Rec)')
+                        : t('billPaid', 'Bill Paid');
 
               const rawDate = String(e.date || '').slice(0, 10);
               const parsedDate = new Date(`${rawDate}T00:00:00`);
@@ -348,6 +354,17 @@ export function HisabPage({
                       !/^Purchase from\s+/i.test(s)
                   );
                 baseNarration = remarkSegs.join(' • ');
+              } else if (isCommission) {
+                const segs = rawBaseNarration.split(/\s*•\s*/).filter(Boolean);
+                baseNarration = segs
+                  .map((s) => s.trim())
+                  .filter(
+                    (s) =>
+                      s.length > 0 &&
+                      !/^Qty:\s*/i.test(s) &&
+                      !/^@\s*₹/i.test(s)
+                  )
+                  .join(' • ');
               }
               const refLabel = cleanRef ? `${t('ref', 'Ref')}: ${cleanRef}` : '';
               const narrationText = [baseNarration, refLabel].filter(Boolean).join(' • ');
@@ -385,11 +402,11 @@ export function HisabPage({
                       <Text
                         style={[
                           styles.entryAmountText,
-                          { color: isReceipt ? '#15803D' : '#0F172A' },
+                          { color: isReceipt || (isCommission && !commPay) ? '#15803D' : '#0F172A' },
                         ]}
                         numberOfLines={1}
                       >
-                        {isReceipt ? '+' : '-'} {money(e.amount)}
+                        {isReceipt || (isCommission && !commPay) ? '+' : '-'} {money(e.amount)}
                       </Text>
                       <View style={styles.modeBadge}>
                         <Text style={styles.modeBadgeText}>{e.mode || 'CASH'}</Text>

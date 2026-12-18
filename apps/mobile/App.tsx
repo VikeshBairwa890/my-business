@@ -1498,7 +1498,10 @@ function MainApp() {
     };
 
     const isSupplierPayment = kind === 'SUPPLIER_PAYMENT';
-    const stayOnEntryPage = ['MATERIAL', 'WAGE_PAYMENT', 'EXPENSE', 'EXTRA', 'RECEIPT'].includes(kind);
+    const stayedOnSuppliers = tab === 'suppliers' && !activeEntryKind;
+    const stayOnEntryPage =
+      ['MATERIAL', 'WAGE_PAYMENT', 'EXPENSE', 'EXTRA', 'RECEIPT'].includes(kind) ||
+      stayedOnSuppliers;
     const stayedOnPayments = tab === 'payments' && !activeEntryKind;
 
     setBusy(true);
