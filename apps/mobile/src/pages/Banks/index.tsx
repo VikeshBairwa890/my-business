@@ -374,7 +374,7 @@ export function BanksPage({
           >
             <View style={styles.formPageCard}>
               {/* Bank Name Field */}
-              <Text style={styles.inputLabel}>BANK NAME *</Text>
+              <Text style={styles.inputLabel}>BANK NAME <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
               <TextInput
                 style={styles.input}
                 placeholder="e.g. State Bank of India"
@@ -394,7 +394,7 @@ export function BanksPage({
               />
 
               {/* Account Number */}
-              <Text style={styles.inputLabel}>ACCOUNT NUMBER *</Text>
+              <Text style={styles.inputLabel}>ACCOUNT NUMBER <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
               <TextInput
                 style={styles.input}
                 placeholder="e.g. 392019482910"
@@ -405,7 +405,7 @@ export function BanksPage({
               />
 
               {/* IFSC Code */}
-              <Text style={styles.inputLabel}>IFSC CODE *</Text>
+              <Text style={styles.inputLabel}>IFSC CODE <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
               <TextInput
                 style={styles.input}
                 placeholder="e.g. SBIN0001234"

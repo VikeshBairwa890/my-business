@@ -286,7 +286,7 @@ export function PayBillPage({
           {/* Bill Selection (Only if opened without pre-selected bill) */}
           {!initialBill && unpaidBills.length > 1 && (
             <Card style={styles.pickerCard}>
-              <Text style={styles.fieldLabel}>Select Bill to Pay *</Text>
+              <Text style={styles.fieldLabel}>Select Bill to Pay <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
               <View style={styles.pickerBox}>
                 <Picker
                   selectedValue={selectedBillId}
@@ -410,7 +410,7 @@ export function PayBillPage({
 
             {/* Amount Field (Clean, without preset chips) */}
             <View style={styles.inputGroup}>
-              <Text style={styles.fieldLabel}>Amount to Pay (₹) *</Text>
+              <Text style={styles.fieldLabel}>Amount to Pay (₹) <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
               <View style={styles.amountInputRow}>
                 <Text style={styles.currencySymbol}>₹</Text>
                 <TextInput
@@ -426,7 +426,7 @@ export function PayBillPage({
 
             {/* Payment Date */}
             <View style={styles.inputGroup}>
-              <Text style={styles.fieldLabel}>Payment Date *</Text>
+              <Text style={styles.fieldLabel}>Payment Date <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
               <Pressable
                 onPress={() => setIsCalendarOpen(true)}
                 style={styles.dateSelectorBox}
@@ -439,7 +439,7 @@ export function PayBillPage({
 
             {/* Payment Mode Pills */}
             <View style={styles.inputGroup}>
-              <Text style={styles.fieldLabel}>Payment Mode *</Text>
+              <Text style={styles.fieldLabel}>Payment Mode <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
               <View style={styles.modeRow}>
                 {PAYMENT_MODES.map((m) => {
                   const isActive = formMode === m.key;

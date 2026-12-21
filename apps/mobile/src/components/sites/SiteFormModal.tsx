@@ -1733,7 +1733,7 @@ export function SiteFormModal({
             </View>
 
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Document Name *</Text>
+              <Text style={styles.fieldLabel}>Document Name <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
               <View style={styles.inputBox}>
                 <TextInput
                   value={newDocName}

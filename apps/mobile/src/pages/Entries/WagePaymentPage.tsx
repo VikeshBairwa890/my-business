@@ -377,7 +377,7 @@ export function WagePaymentPage({
             <View style={styles.formBody}>
               {/* Work Site Dropdown */}
               <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Work Site *</Text>
+                <Text style={styles.inputLabel}>Work Site <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                 <View ref={siteTriggerRef} collapsable={false}>
                   <Pressable
                     onPress={() => openMenu('SITE', siteTriggerRef)}
@@ -409,7 +409,7 @@ export function WagePaymentPage({
 
               {/* Worker Dropdown */}
               <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Worker / Labour *</Text>
+                <Text style={styles.inputLabel}>Worker / Labour <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                 <View ref={workerTriggerRef} collapsable={false}>
                   <Pressable
                     onPress={() => openMenu('WORKER', workerTriggerRef)}
@@ -444,7 +444,7 @@ export function WagePaymentPage({
               {/* Paid Amount & Payment Date Row */}
               <View style={[styles.responsiveRow, isWide && styles.twoColRow]}>
                 <View style={[styles.inputGroup, isWide && styles.halfCol]}>
-                  <Text style={styles.inputLabel}>Payment Date *</Text>
+                  <Text style={styles.inputLabel}>Payment Date <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                   <Pressable
                     onPress={() => setIsCalendarOpen(true)}
                     style={styles.datePickerBtn}
@@ -454,7 +454,7 @@ export function WagePaymentPage({
                   </Pressable>
                 </View>
                 <View style={[styles.inputGroup, isWide && styles.halfCol]}>
-                  <Text style={styles.inputLabel}>Paid Amount (₹) *</Text>
+                  <Text style={styles.inputLabel}>Paid Amount (₹) <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                   <View style={styles.amountBoxContainer}>
                     <Text style={styles.amountCurrencyPrefix}>₹</Text>
                     <TextInput
@@ -473,7 +473,7 @@ export function WagePaymentPage({
               {/* Payment Mode (1st) & Entry Type (2nd) Side by Side */}
               <View style={styles.twoColRow}>
                 <View style={[styles.inputGroup, styles.halfCol]}>
-                  <Text style={styles.inputLabel}>Payment Mode *</Text>
+                  <Text style={styles.inputLabel}>Payment Mode <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                   <View ref={modeTriggerRef} collapsable={false}>
                     <Pressable
                       onPress={() => openMenu('MODE', modeTriggerRef)}
@@ -498,7 +498,7 @@ export function WagePaymentPage({
                 </View>
 
                 <View style={[styles.inputGroup, styles.halfCol]}>
-                  <Text style={styles.inputLabel}>Entry Type *</Text>
+                  <Text style={styles.inputLabel}>Entry Type <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                   <View ref={typeTriggerRef} collapsable={false}>
                     <Pressable
                       onPress={() => openMenu('TYPE', typeTriggerRef)}

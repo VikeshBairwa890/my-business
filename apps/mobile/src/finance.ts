@@ -216,3 +216,41 @@ export function getPaymentModeVisual(mode?: string | null) {
   const key = String(mode || 'CASH').toUpperCase();
   return MODE_VISUALS[key] || MODE_VISUALS.CASH;
 }
+
+/**
+ * Formats a COMMISSION entry's narration cleanly with its percentage/fixed rate (e.g. "5% Commission on cement").
+ */
+export function formatCommissionNarration(entry: any): string {
+  const rawBase = extractPaymentNarration(entry?.description, '');
+  const segs = rawBase
+    .split(/\s*•\s*/)
+    .map((s) => s.trim())
+    .filter(
+      (s) =>
+        s.length > 0 &&
+        !/^Qty:\s*/i.test(s) &&
+        !/^@\s*₹/i.test(s) &&
+        !/^Purchase from\s+/i.test(s)
+    );
+  const cleaned = segs.join(' • ');
+
+  const cType = String(entry?.commission_type ?? entry?.commissionType ?? '').toUpperCase();
+  const cRateRaw = Number(entry?.commission_rate ?? entry?.commissionRate ?? 0);
+  const rateLabel = cType === 'PERCENT' && cRateRaw > 0
+    ? `${cRateRaw}% Commission`
+    : cType === 'FIXED'
+      ? 'Fixed Commission'
+      : 'Commission';
+
+  if (!cleaned) return rateLabel;
+  if (/^Commission\s+on\s+/i.test(cleaned)) {
+    return cleaned.replace(/^Commission\s+on\s+/i, `${rateLabel} on `);
+  }
+  if (/^Commission\s*\(/i.test(cleaned)) {
+    return cleaned.replace(/^Commission\s*/i, `${rateLabel} `);
+  }
+  if (cType === 'PERCENT' && cRateRaw > 0 && !cleaned.includes(`${cRateRaw}%`)) {
+    return `${rateLabel} • ${cleaned}`;
+  }
+  return cleaned;
+}

@@ -358,7 +358,7 @@ export function PaymentOutPage({
               {/* Site Selector (No cut lines) */}
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>
-                  {lang === 'hi' ? 'कार्य स्थल (Work Site) *' : 'Work Site *'}
+                  {lang === 'hi' ? 'कार्य स्थल (Work Site)' : 'Work Site'} <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text>
                 </Text>
                 <View style={styles.siteBoxContainer}>
                   <AppIcon name="business" size={16} color="#0284C7" />
@@ -391,7 +391,7 @@ export function PaymentOutPage({
                 {formKind === 'WAGE_PAYMENT' ? (
                   <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
                     <Text style={styles.inputLabel}>
-                      {lang === 'hi' ? 'मजदूर (Worker) *' : 'Worker / Labour *'}
+                      {lang === 'hi' ? 'मजदूर (Worker)' : 'Worker / Labour'} <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text>
                     </Text>
                     <Pressable
                       ref={workerTriggerRef}
@@ -438,7 +438,7 @@ export function PaymentOutPage({
 
                 <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
                   <Text style={styles.inputLabel}>
-                    {lang === 'hi' ? 'भुगतान तारीख *' : 'Payment Date *'}
+                    {lang === 'hi' ? 'भुगतान तारीख' : 'Payment Date'} <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text>
                   </Text>
                   <Pressable
                     onPress={() => setIsFormCalendarOpen(true)}
@@ -455,7 +455,7 @@ export function PaymentOutPage({
                 {/* 1. Paid Amount Card */}
                 <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
                   <Text style={styles.inputLabel}>
-                    {lang === 'hi' ? 'भुगतान राशि (₹) *' : 'Paid Amount (₹) *'}
+                    {lang === 'hi' ? 'भुगतान राशि (₹)' : 'Paid Amount (₹)'} <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text>
                   </Text>
                   <View style={styles.amountBoxContainer}>
                     <Text style={styles.amountCurrencyPrefix}>₹</Text>
@@ -473,7 +473,7 @@ export function PaymentOutPage({
                 {/* 2. Payment Mode Dropdown Card (Vertical Scroll / Downward List) */}
                 <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
                   <Text style={styles.inputLabel}>
-                    {lang === 'hi' ? 'भुगतान मोड *' : 'Payment Mode *'}
+                    {lang === 'hi' ? 'भुगतान मोड' : 'Payment Mode'} <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text>
                   </Text>
                   <View style={styles.siteBoxContainer}>
                     <AppIcon

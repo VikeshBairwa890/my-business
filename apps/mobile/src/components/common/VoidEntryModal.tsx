@@ -204,7 +204,7 @@ export function VoidEntryModal({
 
           {/* Quick Reason Chips */}
           <View style={styles.reasonCard}>
-            <Text style={styles.sectionLabel}>REASON FOR VOIDING *</Text>
+            <Text style={styles.sectionLabel}>REASON FOR VOIDING <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
             <View style={styles.chipsRow}>
               {VOID_REASONS.map((r) => {
                 const isSelected = reason === r;

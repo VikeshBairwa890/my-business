@@ -238,16 +238,7 @@ export function SuppliersPage({
             </View>
           ) : (
             <View style={styles.listCard}>
-              {items.map(({ supplier: s, summary }, idx) => {
-                const bal = summary.balance;
-                const ct = String(s.commission_type ?? s.commissionType ?? 'NONE');
-                const cv = Number(s.commission_value ?? s.commissionValue ?? 0);
-                const cd = String(s.commission_direction ?? s.commissionDirection ?? 'RECEIVE');
-                const commLabel =
-                  ct !== 'NONE' && cv > 0
-                    ? `${ct === 'PERCENT' ? `${cv}%` : money(cv)} ${cd === 'PAY' ? 'Pay' : 'Rec'}`
-                    : '';
-
+              {items.map(({ supplier: s }, idx) => {
                 return (
                   <Pressable
                     key={s.id}
@@ -270,24 +261,7 @@ export function SuppliersPage({
                       </Text>
                     </View>
 
-                    <View style={styles.rowRight}>
-                      <View style={{ alignItems: 'flex-end' }}>
-                        <Text
-                          style={[
-                            styles.rowBalance,
-                            {
-                              color:
-                                bal > 0 ? '#DC2626' : bal < 0 ? '#15803D' : '#64748B',
-                            },
-                          ]}
-                        >
-                          {bal === 0 ? '₹0' : money(Math.abs(bal))}
-                        </Text>
-                        <Text style={styles.rowBalLabel}>
-                          {bal > 0 ? 'To Pay' : bal < 0 ? 'To Receive' : 'Settled'}
-                        </Text>
-                      </View>
-                    </View>
+                    <AppIcon name="chevron-forward" size={16} color="#94A3B8" />
                   </Pressable>
                 );
               })}

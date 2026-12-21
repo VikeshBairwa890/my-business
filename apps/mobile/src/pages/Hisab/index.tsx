@@ -16,7 +16,7 @@ import { Card } from '../../components/common/Card';
 import { EmptyState } from '../../components/common/EmptyState';
 import { TopNavBar } from '../../components/common/TopNavBar';
 import { Snapshot, Row } from '../../types';
-import { money, sortEntriesNewestFirst, extractPaymentNarration } from '../../finance';
+import { money, sortEntriesNewestFirst, extractPaymentNarration, formatCommissionNarration } from '../../finance';
 import { entryLabels } from '../../forms';
 import { useLanguage } from '../../i18n';
 
@@ -355,16 +355,7 @@ export function HisabPage({
                   );
                 baseNarration = remarkSegs.join(' • ');
               } else if (isCommission) {
-                const segs = rawBaseNarration.split(/\s*•\s*/).filter(Boolean);
-                baseNarration = segs
-                  .map((s) => s.trim())
-                  .filter(
-                    (s) =>
-                      s.length > 0 &&
-                      !/^Qty:\s*/i.test(s) &&
-                      !/^@\s*₹/i.test(s)
-                  )
-                  .join(' • ');
+                baseNarration = formatCommissionNarration(e);
               }
               const refLabel = cleanRef ? `${t('ref', 'Ref')}: ${cleanRef}` : '';
               const narrationText = [baseNarration, refLabel].filter(Boolean).join(' • ');

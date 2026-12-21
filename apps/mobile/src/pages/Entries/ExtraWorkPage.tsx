@@ -296,7 +296,7 @@ export function ExtraWorkPage({
               {/* Site Selector */}
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>
-                  {lang === 'hi' ? 'कार्य स्थल (Work Site) *' : 'Work Site *'}
+                  {lang === 'hi' ? 'कार्य स्थल (Work Site)' : 'Work Site'} <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text>
                 </Text>
                 <View ref={siteTriggerRef} collapsable={false}>
                   <Pressable
@@ -338,7 +338,7 @@ export function ExtraWorkPage({
 
                 <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
                   <Text style={styles.inputLabel}>
-                    {lang === 'hi' ? 'कार्य दिनांक *' : 'Work Date *'}
+                    {lang === 'hi' ? 'कार्य दिनांक' : 'Work Date'} <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text>
                   </Text>
                   <Pressable
                     onPress={() => setIsCalendarOpen(true)}
@@ -353,7 +353,7 @@ export function ExtraWorkPage({
               {/* Extra Work Description */}
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>
-                  {lang === 'hi' ? 'अतिरिक्त काम का पूरा विवरण *' : 'Extra Work Description *'}
+                  {lang === 'hi' ? 'अतिरिक्त काम का पूरा विवरण' : 'Extra Work Description'} <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text>
                 </Text>
                 <TextInput
                   value={formDescription}
@@ -372,7 +372,7 @@ export function ExtraWorkPage({
               <View style={styles.twoColRow}>
                 <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
                   <Text style={styles.inputLabel}>
-                    {lang === 'hi' ? 'ग्राहक अप्रूवल माध्यम *' : 'Approval Confirmation *'}
+                    {lang === 'hi' ? 'ग्राहक अप्रूवल माध्यम' : 'Approval Confirmation'} <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text>
                   </Text>
                   <View ref={approvalTriggerRef} collapsable={false}>
                     <Pressable
@@ -397,7 +397,7 @@ export function ExtraWorkPage({
 
                 <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
                   <Text style={styles.inputLabel}>
-                    {lang === 'hi' ? 'पेमेंट / बिल स्थिति *' : 'Billing Status *'}
+                    {lang === 'hi' ? 'पेमेंट / बिल स्थिति' : 'Billing Status'} <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text>
                   </Text>
                   <View ref={statusTriggerRef} collapsable={false}>
                     <Pressable
@@ -438,7 +438,7 @@ export function ExtraWorkPage({
                 {/* 1. Extra Amount Card */}
                 <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
                   <Text style={styles.inputLabel}>
-                    {lang === 'hi' ? 'अतिरिक्त काम की राशि (₹) *' : 'Extra Work Amount (₹) *'}
+                    {lang === 'hi' ? 'अतिरिक्त काम की राशि (₹)' : 'Extra Work Amount (₹)'} <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text>
                   </Text>
                   <View style={styles.amountBoxContainer}>
                     <Text style={[styles.amountCurrencyPrefix, { color: '#0284C7' }]}>₹</Text>

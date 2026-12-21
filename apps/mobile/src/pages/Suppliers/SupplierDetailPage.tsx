@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useRef } from 'react';
 import {
   View,
   Text,
@@ -67,6 +67,34 @@ export function SupplierDetailPage({
   const [notes, setNotes] = useState('');
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [openMenu, setOpenMenu] = useState<'SITE' | 'MODE' | null>(null);
+  const [commSiteAnchor, setCommSiteAnchor] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const commSiteTriggerRef = useRef<View | null>(null);
+
+  const openCommSiteMenu = () => {
+    if (openMenu === 'SITE') {
+      setOpenMenu(null);
+      return;
+    }
+    const node = commSiteTriggerRef.current;
+    if (node && typeof node.measureInWindow === 'function') {
+      node.measureInWindow((x, y, width, height) => {
+        if (width > 0) {
+          setCommSiteAnchor({ x, y, width, height });
+        } else {
+          setCommSiteAnchor({ x: 24, y: 200, width: 220, height: 40 });
+        }
+        setOpenMenu('SITE');
+      });
+    } else {
+      setCommSiteAnchor({ x: 24, y: 200, width: 220, height: 40 });
+      setOpenMenu('SITE');
+    }
+  };
   const [ledgerFilter, setLedgerFilter] = useState<'ALL' | 'BILLS' | 'PAID' | 'COMM'>('ALL');
 
   // Commission Modal Specifics
@@ -349,18 +377,6 @@ export function SupplierDetailPage({
               </Text>
             </View>
           </View>
-
-          {/* Quick Actions */}
-          <View style={styles.quickActionRow}>
-            <Pressable onPress={openPaymentModal} style={styles.payActionBtn}>
-              <AppIcon name="cash-outline" size={15} color="#FFFFFF" />
-              <Text style={styles.payActionText}>Record Payment</Text>
-            </Pressable>
-            <Pressable onPress={openCommissionModal} style={styles.commActionBtn}>
-              <AppIcon name="pricetag-outline" size={15} color="#1D4ED8" />
-              <Text style={styles.commActionText}>Commission</Text>
-            </Pressable>
-          </View>
         </View>
 
         {/* Systematic Ledger History */}
@@ -443,9 +459,6 @@ export function SupplierDetailPage({
                   ]}
                 >
                   <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-                    <Text style={styles.ledgerRowTitle} numberOfLines={1}>
-                      {rowTitle}
-                    </Text>
                     <View style={styles.ledgerMetaRow}>
                       <Text style={styles.ledgerRowSub}>{fmtDate}</Text>
                       <View style={[styles.typeBadge, { backgroundColor: badgeBg }]}>
@@ -457,6 +470,9 @@ export function SupplierDetailPage({
                         </View>
                       ) : null}
                     </View>
+                    <Text style={styles.ledgerRowTitle} numberOfLines={1}>
+                      {rowTitle}
+                    </Text>
                   </View>
                   <Text style={[styles.ledgerRowAmt, { color: amtColor }]}>
                     {prefix}
@@ -504,7 +520,7 @@ export function SupplierDetailPage({
                   {/* Row 1: Work Site + Date */}
                   <View style={styles.twoColRow}>
                     <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
-                      <Text style={styles.fieldLabel}>Work Site *</Text>
+                      <Text style={styles.fieldLabel}>Work Site <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                       <Pressable
                         onPress={() => setOpenMenu((m) => (m === 'SITE' ? null : 'SITE'))}
                         style={styles.inputBox}
@@ -518,7 +534,7 @@ export function SupplierDetailPage({
                     </View>
 
                     <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
-                      <Text style={styles.fieldLabel}>Date *</Text>
+                      <Text style={styles.fieldLabel}>Date <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                       <Pressable
                         onPress={() => {
                           setOpenMenu(null);
@@ -564,7 +580,7 @@ export function SupplierDetailPage({
                   {/* Row 2: Amount + Payment Mode */}
                   <View style={styles.twoColRow}>
                     <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
-                      <Text style={styles.fieldLabel}>Amount (₹) *</Text>
+                      <Text style={styles.fieldLabel}>Amount (₹) <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                       <View style={styles.inputBox}>
                         <Text style={styles.prefix}>₹</Text>
                         <TextInput
@@ -578,7 +594,7 @@ export function SupplierDetailPage({
                     </View>
 
                     <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
-                      <Text style={styles.fieldLabel}>Payment Mode *</Text>
+                      <Text style={styles.fieldLabel}>Payment Mode <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                       <Pressable
                         onPress={() => setOpenMenu((m) => (m === 'MODE' ? null : 'MODE'))}
                         style={styles.inputBox}
@@ -618,10 +634,14 @@ export function SupplierDetailPage({
                   {/* Row 1: Work Site Dropdown + Date */}
                   <View style={styles.twoColRow}>
                     <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
-                      <Text style={styles.fieldLabel}>Work Site *</Text>
+                      <Text style={styles.fieldLabel}>Work Site <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                       <Pressable
-                        onPress={() => setOpenMenu((m) => (m === 'SITE' ? null : 'SITE'))}
-                        style={styles.inputBox}
+                        ref={commSiteTriggerRef}
+                        onPress={openCommSiteMenu}
+                        style={[
+                          styles.inputBox,
+                          openMenu === 'SITE' && { borderColor: '#2563EB' },
+                        ]}
                       >
                         <AppIcon name="business-outline" size={14} color="#2563EB" />
                         <Text style={[styles.dateText, !selectedSite && { color: '#94A3B8' }]} numberOfLines={1}>
@@ -632,7 +652,7 @@ export function SupplierDetailPage({
                     </View>
 
                     <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
-                      <Text style={styles.fieldLabel}>Date *</Text>
+                      <Text style={styles.fieldLabel}>Date <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                       <Pressable
                         onPress={() => {
                           setOpenMenu(null);
@@ -645,37 +665,6 @@ export function SupplierDetailPage({
                       </Pressable>
                     </View>
                   </View>
-
-                  {openMenu === 'SITE' ? (
-                    <View style={styles.inlineDropdownBox}>
-                      <ScrollView style={{ maxHeight: 150 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
-                        {data.sites.length === 0 ? (
-                          <Text style={[styles.emptySub, { padding: 10 }]}>Create a site first</Text>
-                        ) : (
-                          data.sites.map((s) => {
-                            const active = s.id === siteId;
-                            return (
-                              <Pressable
-                                key={s.id}
-                                onPress={() => {
-                                  setSiteId(s.id);
-                                  const cr = Number(s.contract_amount || 0) / 100;
-                                  setCommBaseAmount(cr > 0 ? String(cr) : '');
-                                  setOpenMenu(null);
-                                }}
-                                style={[styles.inlineDropdownItem, active && styles.inlineDropdownItemActive]}
-                              >
-                                <Text style={[styles.inlineDropdownText, active && styles.inlineDropdownTextActive]} numberOfLines={1}>
-                                  {s.name}
-                                </Text>
-                                {active ? <AppIcon name="checkmark" size={15} color="#1D4ED8" /> : null}
-                              </Pressable>
-                            );
-                          })
-                        )}
-                      </ScrollView>
-                    </View>
-                  ) : null}
 
                   {/* Row 2: Commission Type Segmented Control */}
                   <View style={styles.fieldGroup}>
@@ -753,7 +742,7 @@ export function SupplierDetailPage({
                   {commType === 'PERCENT' ? (
                     <View style={styles.twoColRow}>
                       <View style={{ flex: 1.2, minWidth: 0, gap: 5 }}>
-                        <Text style={styles.fieldLabel}>Base Amount (₹) *</Text>
+                        <Text style={styles.fieldLabel}>Base Amount (₹) <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                         <View style={styles.inputBox}>
                           <Text style={styles.prefix}>₹</Text>
                           <TextInput
@@ -770,7 +759,7 @@ export function SupplierDetailPage({
                         </View>
                       </View>
                       <View style={{ flex: 0.8, minWidth: 0, gap: 5 }}>
-                        <Text style={styles.fieldLabel}>Rate (%) *</Text>
+                        <Text style={styles.fieldLabel}>Rate (%) <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                         <View style={styles.inputBox}>
                           <Text style={styles.prefix}>%</Text>
                           <TextInput
@@ -785,7 +774,7 @@ export function SupplierDetailPage({
                     </View>
                   ) : (
                     <View style={styles.fieldGroup}>
-                      <Text style={styles.fieldLabel}>Commission Amount (₹) *</Text>
+                      <Text style={styles.fieldLabel}>Commission Amount (₹) <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                       <View style={styles.inputBox}>
                         <Text style={styles.prefix}>₹</Text>
                         <TextInput
@@ -850,6 +839,55 @@ export function SupplierDetailPage({
               </Pressable>
             </View>
           </View>
+        </View>
+      </Modal>
+
+      {/* Anchored Floating Work Site Dropdown for Add Commission */}
+      <Modal
+        transparent
+        visible={actionModal === 'COMMISSION' && openMenu === 'SITE' && Boolean(commSiteAnchor)}
+        animationType="none"
+        onRequestClose={() => setOpenMenu(null)}
+      >
+        <View style={{ flex: 1 }}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setOpenMenu(null)} />
+          {commSiteAnchor ? (
+            <View
+              style={[
+                styles.anchoredDropdownCard,
+                {
+                  top: commSiteAnchor.y + commSiteAnchor.height + 4,
+                  left: commSiteAnchor.x,
+                  width: Math.max(commSiteAnchor.width, 200),
+                },
+              ]}
+            >
+              <ScrollView style={{ maxHeight: 190 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+                {data.sites.length === 0 ? (
+                  <Text style={[styles.emptySub, { padding: 12 }]}>Create a site first</Text>
+                ) : (
+                  data.sites.map((s) => {
+                    const active = s.id === siteId;
+                    return (
+                      <Pressable
+                        key={s.id}
+                        onPress={() => {
+                          setSiteId(s.id);
+                          setOpenMenu(null);
+                        }}
+                        style={[styles.inlineDropdownItem, active && styles.inlineDropdownItemActive]}
+                      >
+                        <Text style={[styles.inlineDropdownText, active && styles.inlineDropdownTextActive]} numberOfLines={1}>
+                          {s.name}
+                        </Text>
+                        {active ? <AppIcon name="checkmark" size={15} color="#1D4ED8" /> : null}
+                      </Pressable>
+                    );
+                  })
+                )}
+              </ScrollView>
+            </View>
+          ) : null}
         </View>
       </Modal>
 
@@ -1176,6 +1214,19 @@ const styles = StyleSheet.create({
     backgroundColor: '#F8FAFC',
   },
   floatingOverlayTitle: { fontSize: 13.5, fontWeight: '800', color: '#0F172A' },
+  anchoredDropdownCard: {
+    position: 'absolute',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    overflow: 'hidden',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.16,
+    shadowRadius: 14,
+    elevation: 12,
+  },
   chipBtn: {
     paddingHorizontal: 10,
     paddingVertical: 7,

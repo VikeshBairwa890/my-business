@@ -916,7 +916,7 @@ export function MaterialBillPage({
             <View style={styles.formBody}>
               {/* Work Site Dropdown (Full Row) */}
               <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Work Site *</Text>
+                <Text style={styles.inputLabel}>Work Site <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                 <View ref={siteTriggerRef} collapsable={false}>
                   <Pressable
                     onPress={() => openMenu('SITE', siteTriggerRef)}
@@ -1017,7 +1017,7 @@ export function MaterialBillPage({
               {/* Date & Payment Mode (Single Row) */}
               <View style={styles.twoColRow}>
                 <View style={[styles.inputGroup, styles.halfCol]}>
-                  <Text style={styles.inputLabel}>Bill Date *</Text>
+                  <Text style={styles.inputLabel}>Bill Date <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                   <Pressable
                     onPress={() => setIsCalendarOpen(true)}
                     style={styles.datePickerBtn}
@@ -1033,7 +1033,7 @@ export function MaterialBillPage({
                 </View>
 
                 <View style={[styles.inputGroup, styles.halfCol]}>
-                  <Text style={styles.inputLabel}>Payment Mode *</Text>
+                  <Text style={styles.inputLabel}>Payment Mode <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                   <View ref={modeTriggerRef} collapsable={false}>
                     <Pressable
                       onPress={() => openMenu('MODE', modeTriggerRef)}
@@ -1064,7 +1064,7 @@ export function MaterialBillPage({
               {/* Bill Items Section: Always-Visible 1-Row Draft + Row-List Table Below */}
               <View style={styles.invoiceItemsSection}>
                 <View style={styles.invoiceItemsHeader}>
-                  <Text style={styles.inputLabel}>Material Items *</Text>
+                  <Text style={styles.inputLabel}>Material Items <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                   <Pressable
                     onPress={handleCommitDraftItem}
                     style={({ pressed }) => [
@@ -1081,7 +1081,7 @@ export function MaterialBillPage({
                 <View style={styles.invoiceTableCard}>
                   {/* Row 1: Full-width Item Name */}
                   <View style={{ gap: 2 }}>
-                    <Text style={styles.invoiceTableHeadText}>Item Name *</Text>
+                    <Text style={styles.invoiceTableHeadText}>Item Name <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                     <View style={[styles.invoiceMetricBox, { height: 32, paddingHorizontal: 8 }]}>
                       <TextInput
                         ref={draftNameInputRef}
@@ -1101,7 +1101,7 @@ export function MaterialBillPage({
                       <Text style={[styles.invoiceTableHeadText, { flex: 0.95 }]}>Rate (₹)</Text>
                       <Text style={[styles.invoiceTableHeadText, { flex: 0.75 }]}>Qty</Text>
                       <Text style={[styles.invoiceTableHeadText, { flex: 1.05 }]}>Unit</Text>
-                      <Text style={[styles.invoiceTableHeadText, { flex: 1.25 }]}>Amount (₹) *</Text>
+                      <Text style={[styles.invoiceTableHeadText, { flex: 1.25 }]}>Amount (₹) <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                     </View>
 
                     <View style={styles.invoiceSingleRow}>

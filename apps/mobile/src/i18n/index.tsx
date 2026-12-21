@@ -681,13 +681,12 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     (async () => {
       try {
-        const stored =
-          Platform.OS === 'web'
-            ? localStorage.getItem(LANG_STORAGE_KEY)
-            : await SecureStore.getItemAsync(LANG_STORAGE_KEY);
-        if (stored === 'hi' || stored === 'en') {
-          setLangState(stored);
+        if (Platform.OS === 'web' && typeof localStorage !== 'undefined') {
+          localStorage.removeItem(LANG_STORAGE_KEY);
+        } else if (Platform.OS !== 'web') {
+          await SecureStore.deleteItemAsync(LANG_STORAGE_KEY);
         }
+        setLangState('en');
       } catch {}
     })();
   }, []);

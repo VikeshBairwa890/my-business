@@ -302,7 +302,7 @@ export function ExpenseBillPage({
             <View style={styles.formBody}>
               {/* Site Selector */}
               <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Work Site *</Text>
+                <Text style={styles.inputLabel}>Work Site <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                 <View ref={siteTriggerRef} collapsable={false}>
                   <Pressable
                     onPress={() => openMenu('SITE', siteTriggerRef)}
@@ -327,7 +327,7 @@ export function ExpenseBillPage({
               {/* Category & Date Row (50% / 50%) */}
               <View style={styles.twoColRow}>
                 <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
-                  <Text style={styles.inputLabel}>Expense Category *</Text>
+                  <Text style={styles.inputLabel}>Expense Category <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                   <View ref={categoryTriggerRef} collapsable={false}>
                     <Pressable
                       onPress={() => openMenu('CATEGORY', categoryTriggerRef)}
@@ -350,7 +350,7 @@ export function ExpenseBillPage({
                 </View>
 
                 <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
-                  <Text style={styles.inputLabel}>Expense Date *</Text>
+                  <Text style={styles.inputLabel}>Expense Date <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                   <Pressable
                     onPress={() => setIsCalendarOpen(true)}
                     style={styles.datePickerBtn}
@@ -390,7 +390,7 @@ export function ExpenseBillPage({
               <View style={styles.twoColRow}>
                 {/* 1. Paid Amount Card */}
                 <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
-                  <Text style={styles.inputLabel}>Expense Amount (₹) *</Text>
+                  <Text style={styles.inputLabel}>Expense Amount (₹) <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                   <View style={styles.amountBoxContainer}>
                     <Text style={[styles.amountCurrencyPrefix, { color: '#7C3AED' }]}>₹</Text>
                     <TextInput
@@ -406,7 +406,7 @@ export function ExpenseBillPage({
 
                 {/* 2. Payment Mode Dropdown Card */}
                 <View style={[styles.inputGroup, { flex: 1, minWidth: 0, width: '50%', maxWidth: '50%' }]}>
-                  <Text style={styles.inputLabel}>Payment Mode *</Text>
+                  <Text style={styles.inputLabel}>Payment Mode <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                   <View ref={modeTriggerRef} collapsable={false}>
                     <Pressable
                       onPress={() => openMenu('MODE', modeTriggerRef)}

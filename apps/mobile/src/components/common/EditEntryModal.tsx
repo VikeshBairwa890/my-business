@@ -153,7 +153,7 @@ export function EditEntryModal({
               {/* Amount & Date Row */}
               <View style={styles.row2}>
                 <View style={styles.fieldCol}>
-                  <Text style={styles.label}>Amount (₹) *</Text>
+                  <Text style={styles.label}>Amount (₹) <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                   <TextInput
                     value={amountStr}
                     onChangeText={setAmountStr}
@@ -165,7 +165,7 @@ export function EditEntryModal({
                 </View>
 
                 <View style={styles.fieldCol}>
-                  <Text style={styles.label}>Date *</Text>
+                  <Text style={styles.label}>Date <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                   <Pressable onPress={() => setCalendarOpen(true)} style={styles.dateBtn}>
                     <AppIcon name="calendar-outline" size={15} color="#1D4ED8" />
                     <Text style={styles.dateBtnText} numberOfLines={1}>
@@ -177,7 +177,7 @@ export function EditEntryModal({
 
               {/* Narration */}
               <View style={styles.fieldBlock}>
-                <Text style={styles.label}>Narration / Details *</Text>
+                <Text style={styles.label}>Narration / Details <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                 <TextInput
                   value={description}
                   onChangeText={setDescription}

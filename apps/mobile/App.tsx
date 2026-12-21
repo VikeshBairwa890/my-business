@@ -148,7 +148,9 @@ function MainApp() {
         path === '/payments/receive' ||
         path === '/payments/wage' ||
         path === '/payments/material' ||
-        path === '/payments/expense'
+        path === '/payments/expense' ||
+        path === '/payments/commission' ||
+        path === '/payments/supplier'
       ) {
         return { tab: 'payments', selectedSiteId: null, selectedWorkerId: null, isNewSite: false, activeEntryKind: null };
       }
@@ -208,6 +210,8 @@ function MainApp() {
       if (p === '/payments/wage') return 'WAGE';
       if (p === '/payments/material') return 'MATERIAL';
       if (p === '/payments/expense') return 'EXPENSE';
+      if (p === '/payments/commission') return 'COMMISSION';
+      if (p === '/payments/supplier') return 'SUPPLIER';
     }
     return 'MENU';
   });
@@ -1188,7 +1192,9 @@ function MainApp() {
           path === '/payments/receive' ||
           path === '/payments/wage' ||
           path === '/payments/material' ||
-          path === '/payments/expense'
+          path === '/payments/expense' ||
+          path === '/payments/commission' ||
+          path === '/payments/supplier'
         ) {
           setTab('payments');
           setIsNewSite(false);
@@ -1204,7 +1210,11 @@ function MainApp() {
                   ? 'MATERIAL'
                   : path === '/payments/expense'
                     ? 'EXPENSE'
-                    : 'MENU'
+                    : path === '/payments/commission'
+                      ? 'COMMISSION'
+                      : path === '/payments/supplier'
+                        ? 'SUPPLIER'
+                        : 'MENU'
           );
         } else if (path.startsWith('/team/') && path.length > 6) {
           setTab('team');
@@ -1499,10 +1509,11 @@ function MainApp() {
 
     const isSupplierPayment = kind === 'SUPPLIER_PAYMENT';
     const stayedOnSuppliers = tab === 'suppliers' && !activeEntryKind;
+    const stayedOnPayments = tab === 'payments' && !activeEntryKind;
     const stayOnEntryPage =
       ['MATERIAL', 'WAGE_PAYMENT', 'EXPENSE', 'EXTRA', 'RECEIPT'].includes(kind) ||
-      stayedOnSuppliers;
-    const stayedOnPayments = tab === 'payments' && !activeEntryKind;
+      stayedOnSuppliers ||
+      stayedOnPayments;
 
     setBusy(true);
     setGlobalLoading(true);

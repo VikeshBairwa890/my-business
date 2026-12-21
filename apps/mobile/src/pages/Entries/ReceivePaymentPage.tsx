@@ -298,7 +298,7 @@ export function ReceivePaymentPage({
             <View style={styles.formBody}>
               {/* Work Site Dropdown (Full Row) */}
               <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Work Site *</Text>
+                <Text style={styles.inputLabel}>Work Site <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                 <View ref={siteTriggerRef} collapsable={false}>
                   <Pressable
                     onPress={() => openMenu('SITE', siteTriggerRef)}
@@ -349,7 +349,7 @@ export function ReceivePaymentPage({
                 </View>
 
                 <View style={[styles.inputGroup, isWide && styles.halfCol]}>
-                  <Text style={styles.inputLabel}>Receipt Date *</Text>
+                  <Text style={styles.inputLabel}>Receipt Date <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                   <Pressable
                     onPress={() => setIsFormCalendarOpen(true)}
                     style={styles.datePickerBtn}
@@ -363,7 +363,7 @@ export function ReceivePaymentPage({
               {/* Received Amount & Payment Mode Row */}
               <View style={styles.twoColRow}>
                 <View style={[styles.inputGroup, styles.halfCol]}>
-                  <Text style={styles.inputLabel}>Received Amount (₹) *</Text>
+                  <Text style={styles.inputLabel}>Received Amount (₹) <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                   <View style={styles.amountBoxContainer}>
                     <Text style={styles.amountCurrencyPrefix}>₹</Text>
                     <TextInput
@@ -379,7 +379,7 @@ export function ReceivePaymentPage({
                 </View>
 
                 <View style={[styles.inputGroup, styles.halfCol]}>
-                  <Text style={styles.inputLabel}>Payment Mode *</Text>
+                  <Text style={styles.inputLabel}>Payment Mode <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                   <View ref={modeTriggerRef} collapsable={false}>
                     <Pressable
                       onPress={() => openMenu('MODE', modeTriggerRef)}

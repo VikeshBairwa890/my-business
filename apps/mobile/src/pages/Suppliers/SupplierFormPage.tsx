@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   View,
   Text,
@@ -11,6 +11,8 @@ import {
   Keyboard,
   Platform,
   Switch,
+  Modal,
+  useWindowDimensions,
 } from 'react-native';
 import { AppIcon } from '../../components/icons/AppIcon';
 import { TopNavBar } from '../../components/common/TopNavBar';
@@ -57,6 +59,7 @@ export function SupplierFormPage({
   onSave,
 }: SupplierFormPageProps) {
   const isEdit = Boolean(supplier?.id);
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
   const [name, setName] = useState(String(supplier?.name || ''));
   const [phone, setPhone] = useState(String(supplier?.phone || ''));
@@ -98,9 +101,83 @@ export function SupplierFormPage({
   const [notes, setNotes] = useState(String(supplier?.notes || ''));
   const [active, setActive] = useState<boolean>(supplier ? supplier.active !== false : true);
 
-  // Keyboard scroll awareness
+  // Keyboard & Dropdown awareness
   const scrollRef = useRef<ScrollView>(null);
+  const commTriggerRef = useRef<View>(null);
+  const roleTriggerRef = useRef<View>(null);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [openDropdown, setOpenDropdown] = useState<'COMM' | 'ROLE' | null>(null);
+  const [dropdownAnchor, setDropdownAnchor] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
+
+  const openMenu = (kind: 'COMM' | 'ROLE', ref: React.RefObject<View | null>) => {
+    Keyboard.dismiss();
+    if (openDropdown === kind) {
+      setOpenDropdown(null);
+      return;
+    }
+    const node = ref.current;
+    if (node && typeof node.measureInWindow === 'function') {
+      node.measureInWindow((x, y, width, height) => {
+        if (width > 0) {
+          setDropdownAnchor({ x, y, width, height });
+        } else {
+          setDropdownAnchor({
+            x: 16,
+            y: 220,
+            width: Math.min(windowWidth - 32, 260),
+            height: 40,
+          });
+        }
+        setOpenDropdown(kind);
+      });
+    } else {
+      setDropdownAnchor({
+        x: 16,
+        y: 220,
+        width: Math.min(windowWidth - 32, 260),
+        height: 40,
+      });
+      setOpenDropdown(kind);
+    }
+  };
+
+  const menuPositionStyle = useMemo(() => {
+    if (!dropdownAnchor) return {};
+    const maxMenuH = 160;
+    const menuWidth = Math.min(windowWidth - 16, Math.max(dropdownAnchor.width, 170));
+    const spaceBelow = windowHeight - (dropdownAnchor.y + dropdownAnchor.height);
+    const openUpward = spaceBelow < maxMenuH + 16 && dropdownAnchor.y > spaceBelow;
+    const preferredLeft =
+      dropdownAnchor.x + menuWidth <= windowWidth - 8
+        ? dropdownAnchor.x
+        : dropdownAnchor.x + dropdownAnchor.width - menuWidth;
+    const left = Math.max(8, Math.min(preferredLeft, windowWidth - menuWidth - 8));
+    if (openUpward) {
+      return {
+        position: 'absolute' as const,
+        bottom: Math.max(12, windowHeight - dropdownAnchor.y + 4),
+        left,
+        width: menuWidth,
+        maxHeight: maxMenuH,
+      };
+    }
+    return {
+      position: 'absolute' as const,
+      top: dropdownAnchor.y + dropdownAnchor.height + 4,
+      left,
+      width: menuWidth,
+      maxHeight: maxMenuH,
+    };
+  }, [dropdownAnchor, windowHeight, windowWidth]);
+
+  const selectedCommLabel =
+    COMMISSION_TYPES.find((c) => c.key === commissionType)?.label || 'None';
+  const selectedRoleObj = CATEGORIES.find((c) => c.key === category) || CATEGORIES[0];
 
   useEffect(() => {
     const showSub = Keyboard.addListener(
@@ -221,22 +298,41 @@ export function SupplierFormPage({
               <Text style={styles.cardTitle}>Basic Details</Text>
             </View>
 
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Full Name *</Text>
-              <View style={styles.inputBox}>
-                <AppIcon name="person-outline" size={15} color="#94A3B8" />
-                <TextInput
-                  value={name}
-                  onChangeText={setName}
-                  placeholder="e.g. Sharma Hardware / Ramesh Bhai"
-                  placeholderTextColor="#94A3B8"
-                  style={styles.textInput}
-                />
+            {/* Row 1: Full Name + Shop / Firm Name */}
+            <View style={styles.twoColRow}>
+              <View style={[styles.fieldGroup, { flex: 1, minWidth: 0 }]}>
+                <Text style={styles.fieldLabel}>Full Name <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
+                <View style={styles.inputBox}>
+                  <AppIcon name="person-outline" size={15} color="#94A3B8" />
+                  <TextInput
+                    value={name}
+                    onChangeText={setName}
+                    placeholder="e.g. Vikesh Bairwa"
+                    placeholderTextColor="#94A3B8"
+                    style={styles.textInput}
+                  />
+                </View>
+              </View>
+
+              <View style={[styles.fieldGroup, { flex: 1, minWidth: 0 }]}>
+                <Text style={styles.fieldLabel}>Shop / Firm Name</Text>
+                <View style={styles.inputBox}>
+                  <AppIcon name="business-outline" size={15} color="#94A3B8" />
+                  <TextInput
+                    value={shopName}
+                    onChangeText={setShopName}
+                    onFocus={() => scrollInputIntoView(100)}
+                    placeholder="Optional"
+                    placeholderTextColor="#94A3B8"
+                    style={styles.textInput}
+                  />
+                </View>
               </View>
             </View>
 
+            {/* Row 2: Mobile Number + Commission Rule Dropdown */}
             <View style={styles.twoColRow}>
-              <View style={[styles.fieldGroup, { flex: 1 }]}>
+              <View style={[styles.fieldGroup, { flex: 1, minWidth: 0 }]}>
                 <Text style={styles.fieldLabel}>Mobile Number</Text>
                 <View style={styles.inputBox}>
                   <AppIcon name="call-outline" size={15} color="#94A3B8" />
@@ -252,46 +348,120 @@ export function SupplierFormPage({
                 </View>
               </View>
 
-              <View style={[styles.fieldGroup, { flex: 1 }]}>
-                <Text style={styles.fieldLabel}>Shop / Firm Name</Text>
-                <View style={styles.inputBox}>
-                  <AppIcon name="business-outline" size={15} color="#94A3B8" />
-                  <TextInput
-                    value={shopName}
-                    onChangeText={setShopName}
-                    onFocus={() => scrollInputIntoView(140)}
-                    placeholder="Optional"
-                    placeholderTextColor="#94A3B8"
-                    style={styles.textInput}
+              <View style={[styles.fieldGroup, { flex: 1, minWidth: 0 }]}>
+                <Text style={styles.fieldLabel}>Commission</Text>
+                <Pressable
+                  ref={commTriggerRef}
+                  onPress={() => openMenu('COMM', commTriggerRef)}
+                  style={[
+                    styles.selectBox,
+                    openDropdown === 'COMM' && styles.selectBoxActive,
+                  ]}
+                >
+                  <AppIcon name="pricetag-outline" size={14} color="#2563EB" />
+                  <Text style={styles.selectText} numberOfLines={1}>
+                    {selectedCommLabel}
+                  </Text>
+                  <AppIcon
+                    name={openDropdown === 'COMM' ? 'chevron-up' : 'chevron-down'}
+                    size={14}
+                    color="#64748B"
                   />
-                </View>
+                </Pressable>
               </View>
             </View>
 
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Role / Category</Text>
-              <View style={styles.pillsRow}>
-                {CATEGORIES.map((c) => {
-                  const selected = category === c.key;
-                  return (
-                    <Pressable
-                      key={c.key}
-                      onPress={() => setCategory(c.key)}
-                      style={[styles.pillBtn, selected && styles.pillBtnActive]}
-                    >
-                      <AppIcon
-                        name={c.icon as any}
-                        size={13}
-                        color={selected ? '#FFFFFF' : '#64748B'}
-                      />
-                      <Text style={[styles.pillText, selected && styles.pillTextActive]}>
-                        {c.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+            {/* Row 3: Commission Value (if set) + Role / Category Dropdown */}
+            <View style={styles.twoColRow}>
+              {commissionType !== 'NONE' ? (
+                <View style={[styles.fieldGroup, { flex: 1, minWidth: 0 }]}>
+                  <Text style={styles.fieldLabel}>
+                    {commissionType === 'PERCENT' ? 'Rate (%)' : 'Amount (₹)'}
+                  </Text>
+                  <View style={styles.inputBox}>
+                    <Text style={styles.prefixText}>
+                      {commissionType === 'PERCENT' ? '%' : '₹'}
+                    </Text>
+                    <TextInput
+                      value={commissionInput}
+                      onChangeText={(v) => setCommissionInput(sanitizeAmountInput(v))}
+                      onFocus={() => scrollInputIntoView(180)}
+                      placeholder={
+                        commissionType === 'PERCENT' ? 'e.g. 2.5' : 'e.g. 500'
+                      }
+                      keyboardType="decimal-pad"
+                      placeholderTextColor="#94A3B8"
+                      style={styles.textInput}
+                    />
+                  </View>
+                </View>
+              ) : null}
+
+              <View style={[styles.fieldGroup, { flex: 1, minWidth: 0 }]}>
+                <Text style={styles.fieldLabel}>Role / Category</Text>
+                <Pressable
+                  ref={roleTriggerRef}
+                  onPress={() => openMenu('ROLE', roleTriggerRef)}
+                  style={[
+                    styles.selectBox,
+                    openDropdown === 'ROLE' && styles.selectBoxActive,
+                  ]}
+                >
+                  <AppIcon name={selectedRoleObj.icon as any} size={14} color="#2563EB" />
+                  <Text style={styles.selectText} numberOfLines={1}>
+                    {selectedRoleObj.label}
+                  </Text>
+                  <AppIcon
+                    name={openDropdown === 'ROLE' ? 'chevron-up' : 'chevron-down'}
+                    size={14}
+                    color="#64748B"
+                  />
+                </Pressable>
               </View>
             </View>
+
+            {commissionType !== 'NONE' ? (
+              <View style={styles.pillsRow}>
+                <Pressable
+                  onPress={() => setCommissionDirection('RECEIVE')}
+                  style={[
+                    styles.pillBtn,
+                    commissionDirection === 'RECEIVE' && styles.pillRecActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.pillText,
+                      commissionDirection === 'RECEIVE' && {
+                        color: '#15803D',
+                        fontWeight: '700',
+                      },
+                    ]}
+                  >
+                    Receive (From Vendor)
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setCommissionDirection('PAY')}
+                  style={[
+                    styles.pillBtn,
+                    commissionDirection === 'PAY' && styles.pillPayActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.pillText,
+                      commissionDirection === 'PAY' && {
+                        color: '#DC2626',
+                        fontWeight: '700',
+                      },
+                    ]}
+                  >
+                    Pay (To Vendor/Agent)
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
           </View>
 
           {/* Card 2: Opening Balance */}
@@ -300,7 +470,10 @@ export function SupplierFormPage({
               <View style={[styles.cardIconBox, { backgroundColor: '#ECFDF5' }]}>
                 <AppIcon name="wallet-outline" size={14} color="#059669" />
               </View>
-              <Text style={styles.cardTitle}>Opening Balance (Optional)</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>Opening Balance (Optional)</Text>
+                <Text style={styles.cardSub}>Previous pending balance (if any)</Text>
+              </View>
             </View>
 
             <View style={styles.pillsRow}>
@@ -352,95 +525,13 @@ export function SupplierFormPage({
             </View>
           </View>
 
-          {/* Card 3: Commission, Notes & Status */}
+          {/* Card 3: Notes & Status */}
           <View style={styles.formCard}>
             <View style={styles.cardHeader}>
               <View style={[styles.cardIconBox, { backgroundColor: '#FEF3C7' }]}>
-                <AppIcon name="pricetag-outline" size={14} color="#D97706" />
+                <AppIcon name="document-text-outline" size={14} color="#D97706" />
               </View>
-              <Text style={styles.cardTitle}>Commission & Notes</Text>
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Commission Rule (Optional)</Text>
-              <View style={styles.pillsRow}>
-                {COMMISSION_TYPES.map((ct) => {
-                  const selected = commissionType === ct.key;
-                  return (
-                    <Pressable
-                      key={ct.key}
-                      onPress={() => setCommissionType(ct.key)}
-                      style={[styles.pillBtn, selected && styles.pillBtnActive]}
-                    >
-                      <Text style={[styles.pillText, selected && styles.pillTextActive]}>
-                        {ct.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              {commissionType !== 'NONE' ? (
-                <View style={{ gap: 8, marginTop: 4 }}>
-                  <View style={styles.pillsRow}>
-                    <Pressable
-                      onPress={() => setCommissionDirection('RECEIVE')}
-                      style={[
-                        styles.pillBtn,
-                        commissionDirection === 'RECEIVE' && styles.pillRecActive,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.pillText,
-                          commissionDirection === 'RECEIVE' && {
-                            color: '#15803D',
-                            fontWeight: '700',
-                          },
-                        ]}
-                      >
-                        Receive (From Vendor)
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => setCommissionDirection('PAY')}
-                      style={[
-                        styles.pillBtn,
-                        commissionDirection === 'PAY' && styles.pillPayActive,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.pillText,
-                          commissionDirection === 'PAY' && {
-                            color: '#DC2626',
-                            fontWeight: '700',
-                          },
-                        ]}
-                      >
-                        Pay (To Vendor/Agent)
-                      </Text>
-                    </Pressable>
-                  </View>
-
-                  <View style={styles.inputBox}>
-                    <Text style={styles.prefixText}>
-                      {commissionType === 'PERCENT' ? '%' : '₹'}
-                    </Text>
-                    <TextInput
-                      value={commissionInput}
-                      onChangeText={(v) => setCommissionInput(sanitizeAmountInput(v))}
-                      onFocus={() => scrollInputIntoView(310)}
-                      placeholder={
-                        commissionType === 'PERCENT' ? 'e.g. 2.5' : 'e.g. 500'
-                      }
-                      keyboardType="decimal-pad"
-                      placeholderTextColor="#94A3B8"
-                      style={styles.textInput}
-                    />
-                  </View>
-                </View>
-              ) : null}
+              <Text style={styles.cardTitle}>Notes & Status</Text>
             </View>
 
             <View style={styles.fieldGroup}>
@@ -498,6 +589,69 @@ export function SupplierFormPage({
           </View>
         </View>
       </KeyboardAvoidingView>
+
+      {/* Floating Scroller Dropdown (Commission & Role) */}
+      <Modal
+        transparent
+        visible={openDropdown !== null}
+        animationType="none"
+        onRequestClose={() => setOpenDropdown(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setOpenDropdown(null)} />
+          <View style={[styles.dropdownCard, menuPositionStyle]}>
+            <ScrollView style={{ maxHeight: 155 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+              {openDropdown === 'COMM'
+                ? COMMISSION_TYPES.map((ct) => {
+                  const selected = commissionType === ct.key;
+                  return (
+                    <Pressable
+                      key={ct.key}
+                      onPress={() => {
+                        setCommissionType(ct.key);
+                        setOpenDropdown(null);
+                      }}
+                      style={[styles.dropdownItem, selected && styles.dropdownItemSelected]}
+                    >
+                      <Text
+                        style={[
+                          styles.dropdownItemText,
+                          selected && styles.dropdownItemTextSelected,
+                        ]}
+                      >
+                        {ct.label}
+                      </Text>
+                      {selected ? <AppIcon name="checkmark" size={16} color="#1D4ED8" /> : null}
+                    </Pressable>
+                  );
+                })
+                : CATEGORIES.map((c) => {
+                  const selected = category === c.key;
+                  return (
+                    <Pressable
+                      key={c.key}
+                      onPress={() => {
+                        setCategory(c.key);
+                        setOpenDropdown(null);
+                      }}
+                      style={[styles.dropdownItem, selected && styles.dropdownItemSelected]}
+                    >
+                      <Text
+                        style={[
+                          styles.dropdownItemText,
+                          selected && styles.dropdownItemTextSelected,
+                        ]}
+                      >
+                        {c.label}
+                      </Text>
+                      {selected ? <AppIcon name="checkmark" size={16} color="#1D4ED8" /> : null}
+                    </Pressable>
+                  );
+                })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -537,6 +691,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   cardTitle: { fontSize: 13.5, fontWeight: '800', color: '#0F172A' },
+  cardSub: { fontSize: 11, fontWeight: '500', color: '#64748B', marginTop: 1 },
   twoColRow: { flexDirection: 'row', gap: 10 },
   fieldGroup: { gap: 5 },
   fieldLabel: { fontSize: 11.5, fontWeight: '700', color: '#475569' },
@@ -551,6 +706,55 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     gap: 7,
   },
+  selectBox: {
+    height: 40,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 9,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    gap: 7,
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : {}),
+  },
+  selectBoxActive: {
+    borderColor: '#2563EB',
+    backgroundColor: '#FFFFFF',
+  },
+  selectText: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: '#0F172A',
+  },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.12)' },
+  dropdownCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.14,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 10,
+  },
+  dropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : {}),
+  },
+  dropdownItemSelected: { backgroundColor: '#EFF6FF' },
+  dropdownItemText: { fontSize: 13.5, fontWeight: '500', color: '#1E293B' },
+  dropdownItemTextSelected: { fontWeight: '700', color: '#1D4ED8' },
   prefixText: { fontSize: 14, fontWeight: '800', color: '#2563EB' },
   textInput: {
     flex: 1,

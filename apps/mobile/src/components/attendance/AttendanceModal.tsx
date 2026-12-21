@@ -457,7 +457,7 @@ export function AttendanceModal({
           <View style={styles.formCard}>
             {/* Full Row Work Site Selector */}
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Work Site *</Text>
+              <Text style={styles.fieldLabel}>Work Site <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
               <View ref={siteTriggerRef} collapsable={false}>
                 <Pressable
                   onPress={() => openMenu('SITE', siteTriggerRef)}
@@ -488,7 +488,7 @@ export function AttendanceModal({
             {/* Date & Status Single Row */}
             <View style={styles.twoColRow}>
               <View style={[styles.fieldGroup, styles.halfCol]}>
-                <Text style={styles.fieldLabel}>Date *</Text>
+                <Text style={styles.fieldLabel}>Date <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                 <Pressable
                   onPress={() => setIsCalendarOpen(true)}
                   style={styles.inputBox}
@@ -501,7 +501,7 @@ export function AttendanceModal({
               </View>
 
               <View style={[styles.fieldGroup, styles.halfCol]}>
-                <Text style={styles.fieldLabel}>Status *</Text>
+                <Text style={styles.fieldLabel}>Status <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></Text>
                 <View ref={statusTriggerRef} collapsable={false}>
                   <Pressable
                     onPress={() => openMenu('STATUS', statusTriggerRef)}
@@ -564,7 +564,7 @@ export function AttendanceModal({
             {/* Remarks / Note */}
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>
-                {isCorrection ? 'Remarks (Required) *' : 'Remarks'}
+                {isCorrection ? (<>Remarks (Required) <Text style={{ color: '#DC2626', fontWeight: '800' }}>*</Text></>) : 'Remarks'}
               </Text>
               <View style={styles.inputBox}>
                 <AppIcon name="chatbox-ellipses-outline" size={16} color="#64748B" />

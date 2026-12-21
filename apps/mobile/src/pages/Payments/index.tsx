@@ -18,8 +18,10 @@ import { ReceivePaymentPage } from '../Entries/ReceivePaymentPage';
 import { WagePaymentPage } from '../Entries/WagePaymentPage';
 import { MaterialBillPage } from '../Entries/MaterialBillPage';
 import { ExpenseBillPage } from '../Entries/ExpenseBillPage';
+import { CommissionPage } from '../Entries/CommissionPage';
+import { SupplierPaymentPage } from '../Entries/SupplierPaymentPage';
 
-export type PaymentSubpage = 'MENU' | 'RECEIVED' | 'WAGE' | 'MATERIAL' | 'EXPENSE';
+export type PaymentSubpage = 'MENU' | 'RECEIVED' | 'WAGE' | 'MATERIAL' | 'EXPENSE' | 'COMMISSION' | 'SUPPLIER';
 
 export interface PaymentsPageProps {
   data: Snapshot;
@@ -177,7 +179,57 @@ export function PaymentsPage({
     );
   }
 
+  if (subpage === 'COMMISSION') {
+    return (
+      <CommissionPage
+        data={data}
+        busy={busy}
+        error={error}
+        onBack={handleBackToMenu}
+        onSave={(vals) => onSaveEntry('COMMISSION', vals, vals.site_id)}
+        onRefresh={onRefresh}
+        refreshing={refreshing}
+        onOpenProfile={onOpenProfile}
+        siteId={initialSiteId}
+      />
+    );
+  }
+
+  if (subpage === 'SUPPLIER') {
+    return (
+      <SupplierPaymentPage
+        data={data}
+        busy={busy}
+        error={error}
+        onBack={handleBackToMenu}
+        onSave={(vals) => onSaveEntry('SUPPLIER_PAYMENT', vals, vals.site_id)}
+        onRefresh={onRefresh}
+        refreshing={refreshing}
+        onOpenProfile={onOpenProfile}
+        siteId={initialSiteId}
+      />
+    );
+  }
+
   const menuOptions = [
+    {
+      id: 'commission',
+      title: 'Commission',
+      subtitle: 'Record supplier or partner commission',
+      icon: 'pricetag-outline',
+      iconColor: '#1D4ED8',
+      iconBg: '#DBEAFE',
+      onPress: () => navigateSubpage('COMMISSION', '/payments/commission'),
+    },
+    {
+      id: 'wage',
+      title: 'Labour Wage',
+      subtitle: 'Pay worker wages or expenses',
+      icon: 'cash-outline',
+      iconColor: '#047857',
+      iconBg: '#D1FAE5',
+      onPress: () => navigateSubpage('WAGE', '/payments/wage'),
+    },
     {
       id: 'received',
       title: 'Received Payment',
@@ -188,13 +240,13 @@ export function PaymentsPage({
       onPress: () => navigateSubpage('RECEIVED', '/payments/receive'),
     },
     {
-      id: 'wage',
-      title: 'Labour Wage',
-      subtitle: 'Pay worker wages or expenses',
-      icon: 'cash-outline',
-      iconColor: '#047857',
-      iconBg: '#D1FAE5',
-      onPress: () => navigateSubpage('WAGE', '/payments/wage'),
+      id: 'supplier',
+      title: 'Supplier Payment',
+      subtitle: 'Pay material supplier bill or advance',
+      icon: 'storefront-outline',
+      iconColor: '#B45309',
+      iconBg: '#FEF3C7',
+      onPress: () => navigateSubpage('SUPPLIER', '/payments/supplier'),
     },
     {
       id: 'expense',
