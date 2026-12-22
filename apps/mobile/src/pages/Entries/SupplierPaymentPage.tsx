@@ -28,6 +28,7 @@ import {
   sortEntriesNewestFirst,
   extractPaymentNarration,
   getPaymentModeVisual,
+  sortByName,
 } from '../../finance';
 import { today } from '../../forms';
 import { showToast } from '../../context/ToastContext';
@@ -559,7 +560,7 @@ export function SupplierPaymentPage({
                 {data.sites.length === 0 ? (
                   <Text style={styles.emptyDropdownText}>No sites available.</Text>
                 ) : (
-                  data.sites.map((s) => {
+                  sortByName(data.sites).map((s) => {
                     const selected = s.id === formSiteId;
                     return (
                       <Pressable

@@ -104,7 +104,7 @@ export function ReportsPage({
 
   // Filtered sites for Tab 1
   const filteredSites = useMemo(() => {
-    return siteSummaries.filter((item) => {
+    const list = siteSummaries.filter((item) => {
       const matchesStatus =
         siteStatusFilter === 'ALL' || item.site.status === siteStatusFilter;
       const q = searchQuery.trim().toLowerCase();
@@ -114,6 +114,9 @@ export function ReportsPage({
         item.site.owner_name.toLowerCase().includes(q);
       return matchesStatus && matchesQuery;
     });
+    return [...list].sort((a, b) =>
+      String(a.site?.name || '').localeCompare(String(b.site?.name || ''))
+    );
   }, [siteSummaries, siteStatusFilter, searchQuery]);
 
   // Cost percentages

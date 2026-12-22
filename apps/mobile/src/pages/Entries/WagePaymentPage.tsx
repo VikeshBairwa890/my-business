@@ -28,6 +28,7 @@ import {
   sortEntriesNewestFirst,
   extractPaymentNarration,
   getPaymentModeVisual,
+  sortByName,
 } from '../../finance';
 import { today } from '../../forms';
 import { showToast } from '../../context/ToastContext';
@@ -627,13 +628,13 @@ export function WagePaymentPage({
                     <View key={entry.id} style={styles.recentItemCard}>
                       <View style={styles.recentTopRow}>
                         <View style={styles.recentTopLeft}>
+                          <View style={styles.recentDatePill}>
+                            <Text style={styles.recentItemDate}>{dateLabel}</Text>
+                          </View>
                           <Text style={styles.recentItemName} numberOfLines={1}>
                             {wName}
                             <Text style={styles.recentItemSite}> · {sName}</Text>
                           </Text>
-                          <View style={styles.recentDatePill}>
-                            <Text style={styles.recentItemDate}>{dateLabel}</Text>
-                          </View>
                         </View>
 
                         <View style={styles.recentItemRight}>
@@ -703,7 +704,7 @@ export function WagePaymentPage({
                   nestedScrollEnabled
                   keyboardShouldPersistTaps="handled"
                 >
-                  {data.sites.map((s) => {
+                  {sortByName(data.sites).map((s) => {
                     const selected = s.id === formSiteId;
                     return (
                       <Pressable

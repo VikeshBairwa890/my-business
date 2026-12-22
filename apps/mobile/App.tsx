@@ -53,6 +53,7 @@ import {
   ExpenseBillPage,
   ExtraWorkPage,
   PayBillPage,
+  MaterialStockPage,
 } from './src/pages/Entries';
 
 // API & Helpers
@@ -96,6 +97,9 @@ function MainApp() {
       }
       if (path === '/entry/extra') {
         return { tab: 'home', selectedSiteId: null, selectedWorkerId: null, isNewSite: false, activeEntryKind: 'EXTRA' };
+      }
+      if (path === '/entry/stock') {
+        return { tab: 'home', selectedSiteId: null, selectedWorkerId: null, isNewSite: false, activeEntryKind: 'STOCK_USAGE' };
       }
       if (path === '/entry/pay-bill' || path === '/entry/supplier-payment') {
         return { tab: 'ledger', selectedSiteId: null, selectedWorkerId: null, isNewSite: false, activeEntryKind: 'SUPPLIER_PAYMENT' };
@@ -1479,6 +1483,7 @@ function MainApp() {
     else if (kind === 'EXPENSE') url = '/entry/expense';
     else if (kind === 'EXTRA') url = '/entry/extra';
     else if (kind === 'SUPPLIER_PAYMENT') url = '/entry/pay-bill';
+    else if (kind === 'STOCK_USAGE') url = '/entry/stock';
 
     navigate(kind === 'SUPPLIER_PAYMENT' ? 'ledger' : 'home', url, null, false, null, kind);
   };
@@ -1511,7 +1516,7 @@ function MainApp() {
     const stayedOnSuppliers = tab === 'suppliers' && !activeEntryKind;
     const stayedOnPayments = tab === 'payments' && !activeEntryKind;
     const stayOnEntryPage =
-      ['MATERIAL', 'WAGE_PAYMENT', 'EXPENSE', 'EXTRA', 'RECEIPT'].includes(kind) ||
+      ['MATERIAL', 'WAGE_PAYMENT', 'EXPENSE', 'EXTRA', 'RECEIPT', 'STOCK_USAGE'].includes(kind) ||
       stayedOnSuppliers ||
       stayedOnPayments;
 
@@ -2124,6 +2129,19 @@ function MainApp() {
               refreshing={refreshing}
               onOpenProfile={() => handleNavigate('profile')}
             />
+          ) : activeEntryKind === 'STOCK_USAGE' && data ? (
+            <MaterialStockPage
+              data={data}
+              busy={busy}
+              siteId={activeEntryParams?.siteId}
+              onBack={handleBackFromEntry}
+              onSave={(vals) =>
+                handleSaveEntry('STOCK_USAGE', vals, vals.site_id || activeEntryParams?.siteId)
+              }
+              onRefresh={() => refresh()}
+              refreshing={refreshing}
+              onOpenProfile={() => handleNavigate('profile')}
+            />
           ) : activeEntryKind === 'SUPPLIER_PAYMENT' && data ? (
             <PayBillPage
               data={data}
@@ -2467,13 +2485,13 @@ function MainApp() {
                   style={styles.fabActionBtn}
                   onPress={() => {
                     setShowFabModal(false);
-                    openEntryPage('RECEIPT');
+                    openEntryPage('STOCK_USAGE');
                   }}
                 >
-                  <View style={[styles.fabActionIconBox, { backgroundColor: '#ECFDF5' }]}>
-                    <Ionicons name="card" size={24} color="#047857" />
+                  <View style={[styles.fabActionIconBox, { backgroundColor: '#FEF3C7' }]}>
+                    <Ionicons name="layers" size={24} color="#D97706" />
                   </View>
-                  <Text style={styles.fabActionLabel}>Payment In</Text>
+                  <Text style={styles.fabActionLabel}>Material Stock</Text>
                 </Pressable>
 
                 <Pressable

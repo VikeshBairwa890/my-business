@@ -22,6 +22,7 @@ import {
   sortEntriesNewestFirst,
   extractPaymentNarration,
   sanitizeAmountInput,
+  sortByName,
 } from '../../finance';
 import { today } from '../../forms';
 import { showToast } from '../../context/ToastContext';
@@ -554,7 +555,7 @@ export function SupplierDetailPage({
                         {data.sites.length === 0 ? (
                           <Text style={[styles.emptySub, { padding: 10 }]}>Create a site first</Text>
                         ) : (
-                          data.sites.map((s) => {
+                          sortByName(data.sites).map((s) => {
                             const active = s.id === siteId;
                             return (
                               <Pressable
@@ -866,7 +867,7 @@ export function SupplierDetailPage({
                 {data.sites.length === 0 ? (
                   <Text style={[styles.emptySub, { padding: 12 }]}>Create a site first</Text>
                 ) : (
-                  data.sites.map((s) => {
+                  sortByName(data.sites).map((s) => {
                     const active = s.id === siteId;
                     return (
                       <Pressable

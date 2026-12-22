@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { WorkerDefaultAvatar } from '../../components/icons/WorkerDefaultAvatar';
 import { Snapshot, Row } from '../../types';
 import { today } from '../../forms';
+import { sortByName } from '../../finance';
 import { useLanguage } from '../../i18n';
 import { useAuth } from '../../context/AuthContext';
 import { showToast } from '../../context/ToastContext';
@@ -190,7 +191,7 @@ export function BulkAttendancePage({
 
   // Active workers list
   const activeWorkers = useMemo(() => {
-    return (data.workers || []).filter((w) => w.active);
+    return sortByName((data.workers || []).filter((w) => w.active));
   }, [data.workers]);
 
   // Selected site object
@@ -1000,7 +1001,7 @@ export function BulkAttendancePage({
                 nestedScrollEnabled
                 keyboardShouldPersistTaps="handled"
               >
-                {data.sites.map((s, idx) => {
+                {sortByName(data.sites).map((s, idx) => {
                   const selected = s.id === selectedSiteId;
                   const subtitle = s.address || s.location;
                   return (

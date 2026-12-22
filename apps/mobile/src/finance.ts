@@ -254,3 +254,12 @@ export function formatCommissionNarration(entry: any): string {
   }
   return cleaned;
 }
+
+/**
+ * Returns a new array sorted alphabetically (A -> Z) by `name`.
+ */
+export function sortByName<T = any>(items: T[] = []): T[] {
+  return [...(items || [])].sort((a: any, b: any) =>
+    String(a?.name || '').localeCompare(String(b?.name || ''))
+  );
+}

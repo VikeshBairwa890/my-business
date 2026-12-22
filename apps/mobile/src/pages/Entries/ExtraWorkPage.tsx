@@ -22,7 +22,7 @@ import { BillImageViewerModal } from '../../components/bills/BillImageViewerModa
 import { BillAttachmentPicker } from '../../components/bills/BillAttachmentPicker';
 import { saveDocToIndexedDB, uploadDocToServer } from '../../storage/docStorage';
 import { Snapshot, Row } from '../../types';
-import { money, sanitizeAmountInput } from '../../finance';
+import { money, sanitizeAmountInput, sortByName } from '../../finance';
 import { today } from '../../forms';
 import { useLanguage } from '../../i18n';
 import { showToast } from '../../context/ToastContext';
@@ -549,7 +549,7 @@ export function ExtraWorkPage({
                   nestedScrollEnabled
                   keyboardShouldPersistTaps="handled"
                 >
-                  {data.sites.map((s, idx) => {
+                  {sortByName(data.sites).map((s, idx) => {
                     const selected = s.id === formSiteId;
                     const subtitle = s.address || s.location;
                     return (

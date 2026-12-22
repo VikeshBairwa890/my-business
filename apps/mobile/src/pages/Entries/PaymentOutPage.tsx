@@ -20,7 +20,7 @@ import { TopNavBar } from '../../components/common/TopNavBar';
 import { CalendarPickerModal } from '../../components/common/CalendarPickerModal';
 import { DropdownSearchInput } from '../../components/common/DropdownSearchInput';
 import { Snapshot } from '../../types';
-import { money, sanitizeAmountInput } from '../../finance';
+import { money, sanitizeAmountInput, sortByName } from '../../finance';
 import { today } from '../../forms';
 import { useLanguage } from '../../i18n';
 import { showToast } from '../../context/ToastContext';
@@ -95,8 +95,9 @@ export function PaymentOutPage({
 
   const filteredWorkers = useMemo(() => {
     const q = workerSearch.trim().toLowerCase();
-    if (!q) return data.workers;
-    return data.workers.filter(
+    const sorted = sortByName(data.workers);
+    if (!q) return sorted;
+    return sorted.filter(
       (w) =>
         (w.name || '').toLowerCase().includes(q) ||
         (w.skill || '').toLowerCase().includes(q)
@@ -375,7 +376,7 @@ export function PaymentOutPage({
                     style={styles.pickerOverlay}
                     dropdownIconColor="transparent"
                   >
-                    {data.sites.map((s) => (
+                    {sortByName(data.sites).map((s) => (
                       <Picker.Item
                         key={s.id}
                         label={`🏢 ${s.name}`}

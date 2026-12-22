@@ -23,6 +23,7 @@ import { getPublicReportBaseUrl } from '../../api';
 import { today } from '../../forms';
 import { showToast } from '../../context/ToastContext';
 import { money } from '../../../../../shared/finance';
+import { sortByName } from '../../finance';
 
 export interface MonthlyAttendancePageProps {
   data: Snapshot;
@@ -71,8 +72,9 @@ export function MonthlyAttendancePage({
 
   const filteredWorkers = useMemo(() => {
     const q = workerSearch.trim().toLowerCase();
-    if (!q) return data.workers;
-    return data.workers.filter(
+    const sorted = sortByName(data.workers);
+    if (!q) return sorted;
+    return sorted.filter(
       (w) =>
         (w.name || '').toLowerCase().includes(q) ||
         (w.skill || '').toLowerCase().includes(q)

@@ -144,8 +144,16 @@ export function MaterialBillPage({
       .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
   }, [activeSuppliers, data.khataParties]);
 
+  const sortedSites = useMemo(
+    () =>
+      [...(data.sites || [])].sort((a, b) =>
+        String(a.name || '').localeCompare(String(b.name || ''))
+      ),
+    [data.sites]
+  );
+
   const [formSiteId, setFormSiteId] = useState<string>(
-    initialSiteId || (data.sites[0]?.id ? String(data.sites[0].id) : '')
+    initialSiteId || (sortedSites[0]?.id ? String(sortedSites[0].id) : '')
   );
   const [formSupplierId, setFormSupplierId] = useState<string>(() =>
     activeSuppliers[0]?.id ? String(activeSuppliers[0].id) : 'CUSTOM'
@@ -1289,7 +1297,7 @@ export function MaterialBillPage({
                     color={editingBill || applyCommission ? '#B45309' : '#64748B'}
                   />
                   <Text style={styles.commissionTitle} numberOfLines={1}>
-                    Commission ({billCommission.label} · {billCommission.direction === 'PAY' ? 'Pay' : 'Receive'})
+                    Commission ({billCommission.type === 'PERCENT' ? billCommission.label : 'Fixed'} · {billCommission.direction === 'PAY' ? 'Pay' : 'Receive'})
                   </Text>
                   {(editingBill || applyCommission) && billCommission.rupees > 0 ? (
                     <Text style={styles.commissionAmtText}>
@@ -1424,10 +1432,6 @@ export function MaterialBillPage({
                       <View key={entry.id} style={styles.recentItemCard}>
                         <View style={styles.recentTopRow}>
                           <View style={styles.recentTopLeft}>
-                            <Text style={styles.recentItemName} numberOfLines={1}>
-                              {supplier}
-                              <Text style={styles.recentItemSite}> · {sName}</Text>
-                            </Text>
                             <View style={styles.recentMetaRow}>
                               <View style={styles.recentDatePill}>
                                 <Text style={styles.recentItemDate}>{dateLabel}</Text>
@@ -1440,6 +1444,10 @@ export function MaterialBillPage({
                                 </View>
                               ) : null}
                             </View>
+                            <Text style={styles.recentItemName} numberOfLines={1}>
+                              {supplier}
+                              <Text style={styles.recentItemSite}> · {sName}</Text>
+                            </Text>
                           </View>
 
                           <View style={styles.recentItemRight}>
@@ -1487,7 +1495,7 @@ export function MaterialBillPage({
           />
           <View style={[styles.floatingDropdownCard, menuPositionStyle]}>
             {openDropdown === 'SITE' && (
-              data.sites.length === 0 ? (
+              sortedSites.length === 0 ? (
                 <Text style={styles.dropdownEmptyText}>
                   No sites available. Create a site first.
                 </Text>
@@ -1497,7 +1505,7 @@ export function MaterialBillPage({
                   nestedScrollEnabled
                   keyboardShouldPersistTaps="handled"
                 >
-                  {data.sites.map((s) => {
+                  {sortedSites.map((s) => {
                     const selected = s.id === formSiteId;
                     return (
                       <Pressable
@@ -1605,34 +1613,26 @@ export function MaterialBillPage({
                     </View>
                   ) : null}
                   {filteredActiveSuppliers.map((sup) => {
-                  const selected = sup.id === formSupplierId;
-                  const ct = String(sup.commission_type ?? sup.commissionType ?? 'NONE');
-                  const cv = Number(sup.commission_value ?? sup.commissionValue ?? 0);
-                  const cd = String(sup.commission_direction ?? sup.commissionDirection ?? 'RECEIVE');
-                  const commSub =
-                    ct !== 'NONE' && cv > 0
-                      ? `Comm: ${ct === 'PERCENT' ? `${cv}%` : money(cv)} (${cd === 'PAY' ? 'Pay' : 'Rec'})`
-                      : '';
-                  return (
-                    <Pressable
-                      key={sup.id}
-                      onPress={() => {
-                        setUserChoseCustomSupplier(false);
-                        setFormSupplierId(String(sup.id));
-                        setOpenDropdown(null);
-                      }}
-                      style={[
-                        styles.dropdownItem,
-                        selected && styles.dropdownItemSelected,
-                      ]}
-                    >
-                      <View style={styles.dropdownItemLeft}>
-                        <AppIcon
-                          name="storefront-outline"
-                          size={15}
-                          color={selected ? '#1D4ED8' : '#64748B'}
-                        />
-                        <View style={{ flex: 1 }}>
+                    const selected = sup.id === formSupplierId;
+                    return (
+                      <Pressable
+                        key={sup.id}
+                        onPress={() => {
+                          setUserChoseCustomSupplier(false);
+                          setFormSupplierId(String(sup.id));
+                          setOpenDropdown(null);
+                        }}
+                        style={[
+                          styles.dropdownItem,
+                          selected && styles.dropdownItemSelected,
+                        ]}
+                      >
+                        <View style={styles.dropdownItemLeft}>
+                          <AppIcon
+                            name="storefront-outline"
+                            size={15}
+                            color={selected ? '#1D4ED8' : '#64748B'}
+                          />
                           <Text
                             style={[
                               styles.dropdownItemText,
@@ -1642,95 +1642,89 @@ export function MaterialBillPage({
                           >
                             {sup.name}
                           </Text>
-                          {commSub ? (
-                            <Text style={styles.dropdownItemSub} numberOfLines={1}>
-                              {commSub}
-                            </Text>
-                          ) : null}
                         </View>
-                      </View>
-                      {selected && <AppIcon name="checkmark" size={16} color="#1D4ED8" />}
-                    </Pressable>
-                  );
-                })}
+                        {selected && <AppIcon name="checkmark" size={16} color="#1D4ED8" />}
+                      </Pressable>
+                    );
+                  })}
                   {filteredKhataSuppliers.map((kp) => {
-                  const selected =
-                    formSupplierId === 'CUSTOM' &&
-                    formParty.trim().toLowerCase() === String(kp.name || '').trim().toLowerCase();
-                  return (
-                    <Pressable
-                      key={`khata-${kp.id}`}
-                      onPress={() => {
-                        setUserChoseCustomSupplier(true);
-                        setFormSupplierId('CUSTOM');
-                        setFormParty(String(kp.name || ''));
-                        setOpenDropdown(null);
-                      }}
-                      style={[
-                        styles.dropdownItem,
-                        selected && styles.dropdownItemSelected,
-                      ]}
-                    >
-                      <View style={styles.dropdownItemLeft}>
-                        <AppIcon
-                          name="storefront-outline"
-                          size={15}
-                          color={selected ? '#1D4ED8' : '#64748B'}
-                        />
-                        <View style={{ flex: 1 }}>
-                          <Text
-                            style={[
-                              styles.dropdownItemText,
-                              selected && styles.dropdownItemTextSelected,
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {kp.name}
-                          </Text>
-                          <Text style={styles.dropdownItemSub} numberOfLines={1}>
-                            Khata Supplier{kp.phone ? ` · ${kp.phone}` : ''}
-                          </Text>
+                    const selected =
+                      formSupplierId === 'CUSTOM' &&
+                      formParty.trim().toLowerCase() === String(kp.name || '').trim().toLowerCase();
+                    return (
+                      <Pressable
+                        key={`khata-${kp.id}`}
+                        onPress={() => {
+                          setUserChoseCustomSupplier(true);
+                          setFormSupplierId('CUSTOM');
+                          setFormParty(String(kp.name || ''));
+                          setOpenDropdown(null);
+                        }}
+                        style={[
+                          styles.dropdownItem,
+                          selected && styles.dropdownItemSelected,
+                        ]}
+                      >
+                        <View style={styles.dropdownItemLeft}>
+                          <AppIcon
+                            name="storefront-outline"
+                            size={15}
+                            color={selected ? '#1D4ED8' : '#64748B'}
+                          />
+                          <View style={{ flex: 1 }}>
+                            <Text
+                              style={[
+                                styles.dropdownItemText,
+                                selected && styles.dropdownItemTextSelected,
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {kp.name}
+                            </Text>
+                            <Text style={styles.dropdownItemSub} numberOfLines={1}>
+                              Khata Supplier{kp.phone ? ` · ${kp.phone}` : ''}
+                            </Text>
+                          </View>
                         </View>
-                      </View>
-                      {selected && <AppIcon name="checkmark" size={16} color="#1D4ED8" />}
-                    </Pressable>
-                  );
-                })}
-                <Pressable
-                  onPress={() => {
-                    setUserChoseCustomSupplier(true);
-                    setFormSupplierId('CUSTOM');
-                    setOpenDropdown(null);
-                  }}
-                  style={[
-                    styles.dropdownItem,
-                    formSupplierId === 'CUSTOM' && !formParty.trim() && styles.dropdownItemSelected,
-                  ]}
-                >
-                  <View style={styles.dropdownItemLeft}>
-                    <AppIcon name="create-outline" size={15} color="#64748B" />
-                    <Text style={styles.dropdownItemText}>Other / Custom Supplier Name</Text>
-                  </View>
-                  {formSupplierId === 'CUSTOM' && (
-                    <AppIcon name="checkmark" size={16} color="#1D4ED8" />
-                  )}
-                </Pressable>
-                {onAddSupplier ? (
+                        {selected && <AppIcon name="checkmark" size={16} color="#1D4ED8" />}
+                      </Pressable>
+                    );
+                  })}
                   <Pressable
                     onPress={() => {
+                      setUserChoseCustomSupplier(true);
+                      setFormSupplierId('CUSTOM');
                       setOpenDropdown(null);
-                      onAddSupplier();
                     }}
-                    style={[styles.dropdownItem, styles.dropdownAddAction]}
+                    style={[
+                      styles.dropdownItem,
+                      formSupplierId === 'CUSTOM' && !formParty.trim() && styles.dropdownItemSelected,
+                    ]}
                   >
                     <View style={styles.dropdownItemLeft}>
-                      <AppIcon name="add-circle" size={16} color="#3730A3" />
-                      <Text style={[styles.dropdownItemText, { color: '#3730A3' }]}>
-                        + Add New Supplier
-                      </Text>
+                      <AppIcon name="create-outline" size={15} color="#64748B" />
+                      <Text style={styles.dropdownItemText}>Other / Custom Supplier Name</Text>
                     </View>
+                    {formSupplierId === 'CUSTOM' && (
+                      <AppIcon name="checkmark" size={16} color="#1D4ED8" />
+                    )}
                   </Pressable>
-                ) : null}
+                  {onAddSupplier ? (
+                    <Pressable
+                      onPress={() => {
+                        setOpenDropdown(null);
+                        onAddSupplier();
+                      }}
+                      style={[styles.dropdownItem, styles.dropdownAddAction]}
+                    >
+                      <View style={styles.dropdownItemLeft}>
+                        <AppIcon name="add-circle" size={16} color="#3730A3" />
+                        <Text style={[styles.dropdownItemText, { color: '#3730A3' }]}>
+                          + Add New Supplier
+                        </Text>
+                      </View>
+                    </Pressable>
+                  ) : null}
                 </ScrollView>
               </>
             )}

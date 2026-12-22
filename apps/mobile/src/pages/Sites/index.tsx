@@ -19,7 +19,7 @@ import { SearchBar } from '../../components/common/SearchBar';
 import { EmptyState } from '../../components/common/EmptyState';
 import { TopNavBar } from '../../components/common/TopNavBar';
 import { Snapshot, Row } from '../../types';
-import { money, siteSummary } from '../../finance';
+import { money, siteSummary, sortByName } from '../../finance';
 import { parseSiteNotesAndDocs } from '../../components/sites/SiteFormModal';
 import { downloadSiteDocument, viewSiteDocument } from '../../report';
 import { useLanguage } from '../../i18n';
@@ -723,11 +723,13 @@ export function SitesPage({
 
   // Render All Sites List View
   const query = search.trim().toLowerCase();
-  const filteredSites = data.sites.filter((s) => {
-    const matchesQuery = (s.name + ' ' + s.owner_name).toLowerCase().includes(query);
-    const matchesStatus = statusFilter === 'ALL' || s.status === statusFilter;
-    return matchesQuery && matchesStatus;
-  });
+  const filteredSites = sortByName(
+    data.sites.filter((s) => {
+      const matchesQuery = (s.name + ' ' + s.owner_name).toLowerCase().includes(query);
+      const matchesStatus = statusFilter === 'ALL' || s.status === statusFilter;
+      return matchesQuery && matchesStatus;
+    })
+  );
 
   const totalSitesCount = data.sites.length;
   const ongoingSitesCount = data.sites.filter((s) => s.status === 'ONGOING').length;
