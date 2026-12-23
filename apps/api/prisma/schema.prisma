@@ -25,6 +25,7 @@ model Organization {
   currency     String       @default("INR")
   logo         String?      @default("")
   revision     Int          @default(0)
+  lastQuoteSeq Int          @default(0)
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @default(now()) @updatedAt
 
@@ -40,6 +41,7 @@ model Organization {
   khataParties KhataParty[]
   khataEntries KhataEntry[]
   bankAccounts BankAccount[]
+  quotations   Quotation[]
 }
 
 // ==========================================
@@ -412,4 +414,37 @@ model VerificationOtp {
 
   @@unique([target, purpose])
   @@index([expiresAt])
+}
+
+// ==========================================
+// 16. QUOTATIONS & ESTIMATES
+// ==========================================
+model Quotation {
+  id              String       @id @default(uuid())
+  orgId           String
+  quoteNo         String
+  date            DateTime
+  validUntil      String       @default("")
+  projectName     String
+  clientName      String
+  clientPhone     String       @default("")
+  address         String       @default("")
+  workType        String       @default("MATERIAL") // LABOUR, MATERIAL
+  discountType    String       @default("FIXED") // FIXED, PERCENT
+  discountValue   String       @default("")
+  gstPercent      String       @default("")
+  notes           String       @default("")
+  itemsJson       Json         @default("[]")
+  subtotalPaise   Int          @default(0)
+  totalPaise      Int          @default(0)
+  status          String       @default("DRAFT") // DRAFT, SENT, CONVERTED
+  convertedSiteId String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @default(now()) @updatedAt
+
+  organization    Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, id])
+  @@index([orgId, createdAt])
+  @@index([orgId, convertedSiteId])
 }

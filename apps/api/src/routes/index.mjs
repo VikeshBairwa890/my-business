@@ -7,6 +7,7 @@ import attendanceRouter from './attendance/AttendanceRoute.mjs';
 import entryRouter from './entries/EntryRoute.mjs';
 import documentRouter from './documents/DocumentRoute.mjs';
 import syncRouter from './sync/SyncRoute.mjs';
+import quotationRouter from './quotations/QuotationRoute.mjs';
 import { requireAuth } from '../middlewares/AuthMiddleware.mjs';
 
 const apiRouter = Router();
@@ -23,5 +24,6 @@ apiRouter.use('/workers', workerRouter);
 apiRouter.use('/attendance', attendanceRouter);
 apiRouter.use('/entries', entryRouter);
 apiRouter.use('/documents', documentRouter);
+apiRouter.use('/quotations', quotationRouter);
 
 export default apiRouter;

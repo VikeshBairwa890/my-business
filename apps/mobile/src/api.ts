@@ -45,6 +45,14 @@ export function getApiBaseUrl(): string {
     return activeCustomApiUrl;
   }
 
+  // 0.5. Local web dev preview: always talk to local API server on port 4000
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location) {
+    const hostname = window.location.hostname || '';
+    if (hostname === 'localhost' || hostname === '127.0.0.1') {
+      return `http://${hostname}:4000`;
+    }
+  }
+
   // 1. Explicit env URL takes priority (Production & Remote dev configuration)
   const envUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
   if (envUrl) {
@@ -297,6 +305,7 @@ export function getCachedSnapshot(): any {
 export interface RequestOptions {
   silent?: boolean;
   loadingMessage?: string;
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
 }
 
 export async function request(
@@ -332,7 +341,7 @@ export async function request(
 
       try {
         const res = await fetch(url, {
-          method: body === undefined ? 'GET' : 'POST',
+          method: options?.method || (body === undefined ? 'GET' : 'POST'),
           headers,
           body: body === undefined ? undefined : JSON.stringify(body),
           signal: controller.signal,
@@ -390,5 +399,21 @@ export async function request(
 }
 
 export const commandKey = () => Crypto.randomUUID();
+
+export async function listQuotations(token: string | null) {
+  return request('/quotations', token, undefined, { silent: true });
+}
+
+export async function createQuotation(token: string | null, payload: unknown) {
+  return request('/quotations', token, payload, { method: 'POST' });
+}
+
+export async function updateQuotation(token: string | null, id: string, payload: unknown) {
+  return request(`/quotations/${encodeURIComponent(id)}`, token, payload, { method: 'PUT' });
+}
+
+export async function deleteQuotation(token: string | null, id: string) {
+  return request(`/quotations/${encodeURIComponent(id)}`, token, undefined, { method: 'DELETE' });
+}
 
 

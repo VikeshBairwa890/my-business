@@ -24,6 +24,7 @@ import { EditEntryModal, EditEntryValues } from './src/components/common/EditEnt
 import { AuthPage } from './src/pages/Auth';
 import { DashboardPage } from './src/pages/Dashboard';
 import { SitesPage, NewSitePage, EditSitePage } from './src/pages/Sites';
+import { QuotationsPage } from './src/pages/Sites/QuotationsPage';
 import { AttendancePage, BulkAttendancePage, MarkAttendancePage } from './src/pages/Attendance';
 import { LabourPage, EditWorkerPage } from './src/pages/Labour';
 import { HisabPage, VoidEntryPage } from './src/pages/Hisab';
@@ -53,7 +54,6 @@ import {
   ExpenseBillPage,
   ExtraWorkPage,
   PayBillPage,
-  MaterialStockPage,
 } from './src/pages/Entries';
 
 // API & Helpers
@@ -98,8 +98,8 @@ function MainApp() {
       if (path === '/entry/extra') {
         return { tab: 'home', selectedSiteId: null, selectedWorkerId: null, isNewSite: false, activeEntryKind: 'EXTRA' };
       }
-      if (path === '/entry/stock') {
-        return { tab: 'home', selectedSiteId: null, selectedWorkerId: null, isNewSite: false, activeEntryKind: 'STOCK_USAGE' };
+      if (path === '/quotations') {
+        return { tab: 'home', selectedSiteId: null, selectedWorkerId: null, isNewSite: false, activeEntryKind: 'QUOTATIONS' };
       }
       if (path === '/entry/pay-bill' || path === '/entry/supplier-payment') {
         return { tab: 'ledger', selectedSiteId: null, selectedWorkerId: null, isNewSite: false, activeEntryKind: 'SUPPLIER_PAYMENT' };
@@ -1349,8 +1349,8 @@ function MainApp() {
     );
   }
 
-  async function handleCreateNewSite(values: Record<string, string>) {
-    if (busy) return;
+  async function handleCreateNewSite(values: Record<string, string>): Promise<string | null> {
+    if (busy) return null;
     const spec = siteForm();
     const entityId = commandKey();
     let transformedData: Record<string, any>;
@@ -1358,7 +1358,7 @@ function MainApp() {
       transformedData = spec.transform(values);
     } catch (err: any) {
       showToast(err?.message || 'Please enter a valid amount (max 2 decimals)', 'e');
-      return;
+      return null;
     }
     const requestKey = commandKey();
     const body = {
@@ -1432,15 +1432,60 @@ function MainApp() {
       pendingRef.current = null;
       navigate('sites', '/sites', null, false);
       showToast(lang === 'hi' ? 'नई साइट सफलतापूर्वक बन गई' : 'New site created successfully', 's');
+      return entityId;
     } catch (e: any) {
       const errMsg = e?.message || 'Failed to create site';
       setError(errMsg);
       showToast(errMsg, 'e');
+      return null;
     } finally {
       setBusy(false);
       setGlobalLoading(false);
       inFlightCommandsRef.current = Math.max(0, inFlightCommandsRef.current - 1);
       scheduleSilentRefresh(token);
+    }
+  }
+
+  async function handleUpdateLinkedSite(siteId: string, values: Record<string, string>): Promise<boolean> {
+    if (!token || !siteId) return false;
+    try {
+      const updated = await request(
+        `/sites/${encodeURIComponent(siteId)}`,
+        token,
+        {
+          name: values.name,
+          ownerName: values.owner_name,
+          phone: values.phone || '',
+          address: values.address || '',
+          workType: values.work_type === 'LABOUR' ? 'LABOUR' : 'MATERIAL',
+          pricing: 'FIXED',
+          contractAmount: Number(values.contract_amount || 0),
+          notes: values.notes || '',
+        },
+        { method: 'PUT' }
+      );
+      setData((prev) => {
+        if (!prev) return prev;
+        const sites = prev.sites.map((s) =>
+          s.id === siteId
+            ? {
+              ...s,
+              ...updated,
+              owner_name: updated.ownerName ?? values.owner_name,
+              work_type: updated.workType ?? values.work_type,
+              contract_amount: Number(updated.contractAmount ?? values.contract_amount ?? 0),
+            }
+            : s
+        );
+        const nextSnap: Snapshot = { ...prev, sites };
+        saveCachedSnapshot(nextSnap);
+        return nextSnap;
+      });
+      showToast('Linked site updated successfully', 's');
+      return true;
+    } catch (e: any) {
+      showToast(e?.message || 'Failed to update linked site', 'e');
+      return false;
     }
   }
 
@@ -1483,7 +1528,6 @@ function MainApp() {
     else if (kind === 'EXPENSE') url = '/entry/expense';
     else if (kind === 'EXTRA') url = '/entry/extra';
     else if (kind === 'SUPPLIER_PAYMENT') url = '/entry/pay-bill';
-    else if (kind === 'STOCK_USAGE') url = '/entry/stock';
 
     navigate(kind === 'SUPPLIER_PAYMENT' ? 'ledger' : 'home', url, null, false, null, kind);
   };
@@ -1516,7 +1560,7 @@ function MainApp() {
     const stayedOnSuppliers = tab === 'suppliers' && !activeEntryKind;
     const stayedOnPayments = tab === 'payments' && !activeEntryKind;
     const stayOnEntryPage =
-      ['MATERIAL', 'WAGE_PAYMENT', 'EXPENSE', 'EXTRA', 'RECEIPT', 'STOCK_USAGE'].includes(kind) ||
+      ['MATERIAL', 'WAGE_PAYMENT', 'EXPENSE', 'EXTRA', 'RECEIPT'].includes(kind) ||
       stayedOnSuppliers ||
       stayedOnPayments;
 
@@ -2129,17 +2173,14 @@ function MainApp() {
               refreshing={refreshing}
               onOpenProfile={() => handleNavigate('profile')}
             />
-          ) : activeEntryKind === 'STOCK_USAGE' && data ? (
-            <MaterialStockPage
+          ) : activeEntryKind === 'QUOTATIONS' && data ? (
+            <QuotationsPage
               data={data}
+              token={token}
               busy={busy}
-              siteId={activeEntryParams?.siteId}
               onBack={handleBackFromEntry}
-              onSave={(vals) =>
-                handleSaveEntry('STOCK_USAGE', vals, vals.site_id || activeEntryParams?.siteId)
-              }
-              onRefresh={() => refresh()}
-              refreshing={refreshing}
+              onConvertToSite={handleCreateNewSite}
+              onUpdateLinkedSite={handleUpdateLinkedSite}
               onOpenProfile={() => handleNavigate('profile')}
             />
           ) : activeEntryKind === 'SUPPLIER_PAYMENT' && data ? (
@@ -2485,13 +2526,15 @@ function MainApp() {
                   style={styles.fabActionBtn}
                   onPress={() => {
                     setShowFabModal(false);
-                    openEntryPage('STOCK_USAGE');
+                    setActiveEntryKind('QUOTATIONS');
+                    setActiveEntryParams(null);
+                    navigate('home', '/quotations', null, false, null, 'QUOTATIONS');
                   }}
                 >
-                  <View style={[styles.fabActionIconBox, { backgroundColor: '#FEF3C7' }]}>
-                    <Ionicons name="layers" size={24} color="#D97706" />
+                  <View style={[styles.fabActionIconBox, { backgroundColor: '#EFF6FF' }]}>
+                    <Ionicons name="document-text" size={24} color="#1D4ED8" />
                   </View>
-                  <Text style={styles.fabActionLabel}>Material Stock</Text>
+                  <Text style={styles.fabActionLabel}>Quotations</Text>
                 </Pressable>
 
                 <Pressable
