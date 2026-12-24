@@ -149,6 +149,10 @@ function formatInr(rupees: number) {
   return `₹${Math.round(rupees).toLocaleString('en-IN')}`;
 }
 
+function formatPdfInr(rupees: number) {
+  return `<span class="rs">₹</span>${Math.round(rupees).toLocaleString('en-IN')}`;
+}
+
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 function formatPrettyDate(isoDate: string) {
@@ -589,17 +593,21 @@ export function QuotationsPage({
     if (pdfBusyId) return;
     setPdfBusyId(q.id);
     try {
+      const pdfSubtotal =
+        Number(q.subtotal || 0) > 0
+          ? Number(q.subtotal)
+          : (q.items || []).reduce((s, it) => s + (Number(it.amount || 0) || 0), 0);
       const pdfRawDisc = Number(q.discountValue || 0);
       const pdfDiscAmt =
         pdfRawDisc > 0
           ? Math.min(
-            q.subtotal,
+            pdfSubtotal,
             q.discountType === 'PERCENT'
-              ? Math.round(((q.subtotal * pdfRawDisc) / 100) * 100) / 100
+              ? Math.round(((pdfSubtotal * pdfRawDisc) / 100) * 100) / 100
               : Math.round(pdfRawDisc * 100) / 100
           )
           : 0;
-      const pdfTaxable = Math.max(0, q.subtotal - pdfDiscAmt);
+      const pdfTaxable = Math.max(0, pdfSubtotal - pdfDiscAmt);
       const pdfGstPct = Number(q.gstPercent || 0);
       const pdfGstAmt =
         pdfGstPct > 0 ? Math.round(((pdfTaxable * pdfGstPct) / 100) * 100) / 100 : 0;
@@ -636,8 +644,8 @@ export function QuotationsPage({
             <td style="font-weight:700;color:#0f172a">${escHtml(it.description)}</td>
             <td style="text-align:right;color:#0f172a;font-weight:600">${it.qty ? escHtml(it.qty) : '—'}</td>
             <td style="text-align:center;color:#0f172a;font-weight:600">${it.qty ? escHtml(it.unit || 'Sq Ft') : '—'}</td>
-            <td style="text-align:right;color:#0f172a;font-weight:600">${it.rate ? `₹${escHtml(it.rate)}` : '—'}</td>
-            <td style="text-align:right;font-weight:800;color:#0f172a">${formatInr(Number(it.amount || 0))}</td>
+            <td style="text-align:right;color:#0f172a;font-weight:600">${it.rate ? `<span class="rs">₹</span>${escHtml(it.rate)}` : '—'}</td>
+            <td style="text-align:right;font-weight:800;color:#0f172a">${formatPdfInr(Number(it.amount || 0))}</td>
           </tr>`
         )
         .join('');
@@ -650,6 +658,7 @@ export function QuotationsPage({
   <style>
     @page { size: A4 portrait; margin: 10mm; }
     * { box-sizing: border-box; }
+    .rs { font-weight: 400; font-family: sans-serif; margin-right: 1px; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
       color: #0f172a;
@@ -873,10 +882,10 @@ export function QuotationsPage({
       </div>
       <div class="bottomRight">
         <div class="totBox">
-          <div class="totLine"><span>Sub Total</span><strong>${formatInr(q.subtotal)}</strong></div>
-          ${pdfDiscAmt > 0 ? `<div class="totLine" style="color:#15803d;font-weight:700;"><span>Discount${q.discountType === 'PERCENT' ? ` (${escHtml(q.discountValue || '')}%)` : ''}</span><span>- ${formatInr(pdfDiscAmt)}</span></div>` : ''}
-          ${pdfGstAmt > 0 ? `<div class="totLine"><span>GST (${escHtml(q.gstPercent)}%)</span><strong>+ ${formatInr(pdfGstAmt)}</strong></div>` : ''}
-          <div class="totGrand"><span>Total</span><span>${formatInr(q.totalAmount)}</span></div>
+          <div class="totLine"><span>Sub Total</span><strong>${formatPdfInr(pdfSubtotal)}</strong></div>
+          ${pdfDiscAmt > 0 ? `<div class="totLine" style="color:#15803d;font-weight:700;"><span>Discount${q.discountType === 'PERCENT' ? ` (${escHtml(q.discountValue || '')}%)` : ''}</span><span>- ${formatPdfInr(pdfDiscAmt)}</span></div>` : ''}
+          ${pdfGstAmt > 0 ? `<div class="totLine"><span>GST (${escHtml(q.gstPercent)}%)</span><strong>+ ${formatPdfInr(pdfGstAmt)}</strong></div>` : ''}
+          <div class="totGrand"><span>Total</span><span>${formatPdfInr(pdfSubtotal - pdfDiscAmt + pdfGstAmt)}</span></div>
         </div>
         <div class="signArea">
           <div style="font-weight:700;color:#0f172a;">For ${escHtml(orgName)}</div>
@@ -1436,11 +1445,6 @@ export function QuotationsPage({
                           </View>
                           <Text style={styles.quoteTitle} numberOfLines={1}>
                             {q.projectName}
-                          </Text>
-                          <Text style={styles.quoteClient} numberOfLines={1}>
-                            {q.clientName}
-                            {q.clientPhone ? ` • ${q.clientPhone}` : ''}
-                            {` • ${q.items.length} ${q.items.length === 1 ? 'Item' : 'Items'}`}
                           </Text>
                         </View>
 
